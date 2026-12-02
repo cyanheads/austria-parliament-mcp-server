@@ -9,6 +9,8 @@ import {
 } from '@cyanheads/mcp-ts-core/errors';
 
 const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
+const MAX_CACHE_BYTES = 32 * 1024 * 1024;
+const MAX_CACHE_ENTRIES = 256;
 
 export interface SourceResponse {
   mime: string;
@@ -173,7 +175,7 @@ export class ParliamentTransport {
               }
               const failure = response.status === 429 ? rateLimited : serviceUnavailable;
               const err = failure(
-                'Parliament could not serve this request (HTTP ' + response.status + ').',
+                `Parliament could not serve this request (HTTP ${response.status}).`,
                 { status: response.status },
               );
               if (attempt || ![408, 429, 500, 502, 503, 504].includes(response.status)) throw err;
@@ -202,7 +204,7 @@ export class ParliamentTransport {
               Buffer.byteLength(text) +
               Buffer.byteLength(key) +
               redirects.reduce((size, next) => size + Buffer.byteLength(next), 0);
-            if (response.ok && bytes <= 32 * 1024 * 1024) {
+            if (response.ok && bytes <= MAX_CACHE_BYTES) {
               this.#forget(key);
               this.#cache.set(key, {
                 response: result,
@@ -211,7 +213,7 @@ export class ParliamentTransport {
                 redirects,
               });
               this.#bytes += bytes;
-              while (this.#cache.size > 256 || this.#bytes > 32 * 1024 * 1024) {
+              while (this.#cache.size > MAX_CACHE_ENTRIES || this.#bytes > MAX_CACHE_BYTES) {
                 const oldest = this.#cache.keys().next();
                 if (oldest.done) break;
                 this.#forget(oldest.value);
