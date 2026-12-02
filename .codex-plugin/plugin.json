@@ -1,6 +1,6 @@
 {
   "name": "austria-parliament-mcp-server",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Trace Austrian bills, club votes and debates, read plenary records, and look up members via MCP. STDIO or Streamable HTTP.",
   "author": {
     "name": "cyanheads",
