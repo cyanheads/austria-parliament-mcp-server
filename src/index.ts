@@ -28,6 +28,7 @@ await createApp({
     getMember,
     listReference,
   ],
+  skills: 'skills',
   sessionMode: 'stateless',
   setup() {
     getSource();

@@ -1,105 +1,132 @@
 <div align="center">
   <h1>@cyanheads/austria-parliament-mcp-server</h1>
-  <p><b>Trace Austrian bills, club votes and debates, read plenary records, and look up members via MCP. STDIO or Streamable HTTP.</b><br><sub>8 read-only tools</sub></p>
+  <p><b>Trace Austrian Parliament bills through club votes and debates, read plenary protocols, and look up members via MCP. STDIO or Streamable HTTP.</b></p>
+  <div>8 Tools</div>
 </div>
 
 <div align="center">
 
-[![Version](https://img.shields.io/badge/Version-0.1.1-blue.svg?style=flat-square)](./package.json) [![License](https://img.shields.io/badge/License-Apache%202.0-orange.svg?style=flat-square)](./LICENSE) [![npm](https://img.shields.io/npm/v/@cyanheads/austria-parliament-mcp-server?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@cyanheads/austria-parliament-mcp-server)
-
-[![Install in Claude Desktop](https://img.shields.io/badge/Install_in-Claude_Desktop-D97757?style=for-the-badge&logo=anthropic&logoColor=white)](https://github.com/cyanheads/austria-parliament-mcp-server/releases/latest/download/austria-parliament-mcp-server.mcpb) [![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=austria-parliament-mcp-server&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBjeWFuaGVhZHMvYXVzdHJpYS1wYXJsaWFtZW50LW1jcC1zZXJ2ZXIiXX0=) [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=for-the-badge&logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect?url=vscode:mcp/install?%7B%22name%22%3A%22austria-parliament-mcp-server%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40cyanheads%2Faustria-parliament-mcp-server%22%5D%7D)
+[![Version](https://img.shields.io/badge/Version-0.1.1-blue.svg?style=flat-square)](./CHANGELOG.md) [![License](https://img.shields.io/badge/License-Apache%202.0-orange.svg?style=flat-square)](./LICENSE) [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED?style=flat-square&logo=docker&logoColor=white)](https://github.com/users/cyanheads/packages/container/package/austria-parliament-mcp-server) [![MCP SDK](https://img.shields.io/badge/MCP%20SDK-^2.4.0-green.svg?style=flat-square)](https://modelcontextprotocol.io/) [![npm](https://img.shields.io/npm/v/@cyanheads/austria-parliament-mcp-server?style=flat-square&logo=npm&logoColor=white)](https://www.npmjs.com/package/@cyanheads/austria-parliament-mcp-server) [![TypeScript](https://img.shields.io/badge/TypeScript-^7.0.2-3178C6.svg?style=flat-square)](https://www.typescriptlang.org/) [![Bun](https://img.shields.io/badge/Bun-v1.4.4-blueviolet.svg?style=flat-square)](https://bun.sh/)
 
 </div>
 
+<div align="center">
+
+[![Install in Claude Desktop](https://img.shields.io/badge/Install_in-Claude_Desktop-D97757?style=for-the-badge&logo=anthropic&logoColor=white)](https://github.com/cyanheads/austria-parliament-mcp-server/releases/latest/download/austria-parliament-mcp-server.mcpb) [![Install in Cursor](https://cursor.com/deeplink/mcp-install-dark.svg)](https://cursor.com/en/install-mcp?name=austria-parliament-mcp-server&config=eyJjb21tYW5kIjoibnB4IiwiYXJncyI6WyIteSIsIkBjeWFuaGVhZHMvYXVzdHJpYS1wYXJsaWFtZW50LW1jcC1zZXJ2ZXIiXX0=) [![Install in VS Code](https://img.shields.io/badge/VS_Code-Install_Server-0098FF?style=for-the-badge&logo=visualstudiocode&logoColor=white)](https://vscode.dev/redirect?url=vscode:mcp/install?%7B%22name%22%3A%22austria-parliament-mcp-server%22%2C%22command%22%3A%22npx%22%2C%22args%22%3A%5B%22-y%22%2C%22%40cyanheads%2Faustria-parliament-mcp-server%22%5D%7D)
+
+[![Framework](https://img.shields.io/badge/Built%20on-@cyanheads/mcp--ts--core-67E8F9?style=flat-square)](https://www.npmjs.com/package/@cyanheads/mcp-ts-core)
+
+</div>
+
+---
+
 ## Overview
 
-Research Austria’s National Council (Nationalrat, `NR`) and Federal Council (Bundesrat, `BR`) using records from Parlament Österreich. Search with German terms and follow official citations and links between items, sittings, documents, and people. No API key is required.
+Parliamentary records of Austria's Nationalrat (`NR`) and Bundesrat (`BR`) from Parlament Österreich. Search bills, motions, petitions, and written questions in German, follow an item through its stages and club votes to its Federal Law Gazette (BGBl.) citation, read plenary agendas and protocols, and look up members back to 1918. Runs as a stdio process or a local Streamable HTTP server, with no API key.
 
 ### Tools
 
 | Tool | Description |
 |:---|:---|
-| `atparl_search_items` | Find parliamentary business by chamber, period, item type, entry date, or subject. |
-| `atparl_get_item` | Read an item’s history, club votes, documents, and gazette citations. |
-| `atparl_search_sittings` | Find plenary sittings and published protocols. |
-| `atparl_get_sitting` | Read a sitting’s agenda and speaker turns. |
-| `atparl_get_document` | Read eligible HTML as Markdown or check that an eligible PDF exists. |
-| `atparl_search_members` | Find members by name or mandate. |
-| `atparl_get_member` | Read a member’s mandates, biography, and optional plenary speech index. |
-| `atparl_list_reference` | Look up Parliament’s periods, codes, labels, and committees. |
-
-### Follow a bill to the debate
-
-1. Call `atparl_search_items` with `{"period":"XXVIII","type":"government_bill","title_contains":"GewO-EU-Finanzberufsverordnungen"}` to find the [GewO-EU-Finanzberufsverordnungen Novelle 2025](https://www.parlament.gv.at/gegenstand/XXVIII/I/203).
-2. Call `atparl_get_item` with `{"id":"XXVIII/I/203","fields":["stages","votes","gazette"]}` for the chamber stages, club votes, and [BGBl. I Nr. 66/2025](https://www.ris.bka.gv.at/Dokument.wxe?Abfrage=BgblAuth&Dokumentnummer=BGBLA_2025_I_66).
-3. Follow the [44th Nationalrat sitting](https://www.parlament.gv.at/gegenstand/XXVIII/NRSITZ/44) in the stages. Call `atparl_get_sitting` with `{"url":"/gegenstand/XXVIII/NRSITZ/44","agenda_item":"7:1"}`, then pass Barbara Kolm’s [protocol URL](https://www.parlament.gv.at/dokument/XXVIII/NRSITZ/44/A_-_16_48_23_00846734.html) as `url` to `atparl_get_document` to read the speech.
+| `atparl_search_items` | Find bills, motions, committee reports, resolutions, petitions, and written questions by chamber, period, type, date, procedural status, topic, title, club, or person |
+| `atparl_get_item` | Read an item's history by ID, URL, or citation: stages, club votes, debates, documents, and gazette citations |
+| `atparl_search_sittings` | Find Nationalrat and Bundesrat plenary sittings by period or date, with links to their published protocols |
+| `atparl_get_sitting` | Read a sitting’s agenda, then select a debate for its speaker turns and protocol and video links |
+| `atparl_get_document` | Read an eligible HTML document or plenary protocol as Markdown, section by section when long, or confirm that an eligible PDF exists |
+| `atparl_search_members` | Find members of both chambers and the 1918–1920 national assemblies by name, period, club, party, state, or constituency |
+| `atparl_get_member` | Read a member's mandates, functions, and biography by PAD, with an optional plenary speech index |
+| `atparl_list_reference` | Look up periods, item types, topics, clubs, status and phase codes, speech kinds, and committees with their latest agendas |
 
 ## Capability reference
 
 ### `atparl_search_items` <sub>tool</sub>
 
-- Filter by item type, subtype, topic, keyword, EuroVoc, German title fragment, item number, club, or person. Use `atparl_list_reference` for exact source values. Broad title searches may require a narrower scope.
-- Returns canonical IDs and citations, newest entries first. Without a period or date bound, searches the current Nationalrat period. For BR, `period` refers to the concurrent Nationalrat period.
+- Filters: `chamber`, `type`, `subtype`, `period`, either or both entry-date bounds (`date_from` / `date_to`), `status` (one or more procedural codes, e.g. `[2, 5]`), `topic`, `keyword`, `eurovoc`, `club`, `person` (a PAD), item `number` or `number_from` / `number_to`, and `title_contains`; up to 100 per page, newest entries first
+- Without a period or date bound, searches the current Nationalrat period; a `BR` item's `period` is the concurrent Nationalrat period. `topic`, `keyword`, and `eurovoc` take exact values: topics from `atparl_list_reference`, keywords and EuroVoc terms copied from a result
+- Use `status.code` for procedural status. The legacy search-row `phase` mirrors the index’s status code. Legislative phases come from `atparl_get_item` and use the `legislative_phase` reference entries.
+- `title_contains` skips written questions and fails as `scope_too_broad` above 7,000 candidates; written-question rows carry no title, keywords, or EuroVoc terms
+- If Parliament supplies an unrecognized citation, the page omits that candidate and reports how many were omitted in `notices`. The `withheld` count tracks delistings.
+
+---
 
 ### `atparl_get_item` <sub>tool</sub>
 
-- Pass one of `id`, `url`, or `citation`. Add `period` for a Nationalrat citation such as `203 d.B.`. Bundesrat forms include `438/A(E)-BR/2026` and `11711/BR d.B.`.
-- Read the full history or use `fields` for selected parts such as `["gazette","votes"]` alongside item identity and attribution.
-- Written questions expose published roles, stages, deadlines, and answer links and citations where available. Question titles and question and answer texts are excluded.
+- Exactly one of `id` (e.g. `XXVIII/I/203`), `url`, or `citation`. A Nationalrat citation such as `203 d.B.` needs `period`; Bundesrat forms such as `438/A(E)-BR/2026` and `11711/BR d.B.` don't
+- `fields` (e.g. `["gazette", "votes"]`) returns only those history parts, always with identity and attribution. An unavailable record returns `found: false` with `reason` `not_found`, `delisted`, or `reference_only` (a review draft such as `28/ME`); a written answer fails as `not_licensed`
+- Written questions return roles, stages, the deadline, and the answer's citation, date, and link; question and answer titles and texts are withheld
+
+---
 
 ### `atparl_search_sittings` <sub>tool</sub>
 
-- Filter by chamber, period, and inclusive dates. With neither a period nor a date bound, searches the current Nationalrat period.
-- Each match carries the sitting URL and published HTML and PDF protocol links when available.
+- `chamber`, `period`, and inclusive `date_from` / `date_to`; up to 100 per page, newest first. With neither a period nor a date bound, searches the current Nationalrat period
+- Each sitting carries its `url` and, when published, `protocol_html_url` and `protocol_pdf_url`; `coverage_start` appears when the window begins before the sitting index for the selected chamber (10 November 1920 for NR, 1 December 1920 for BR)
+
+---
 
 ### `atparl_get_sitting` <sub>tool</sub>
 
-- Use a sitting URL or the chamber and sitting number. Supply the period for a Nationalrat number.
-- Pass an `agenda_item` ID from the returned agenda to select one debate and its speaker turns, with protocol and video links where published.
+- A sitting `url`, or `chamber` and `number`: Nationalrat numbers also need `period`, while a Bundesrat number selects the postwar series. For First Republic Bundesrat sittings, pass the URL returned by search
+- By default the sitting returns the agenda with speaker counts where available. To get every speaker turn as in 0.1.1, set `include_speakers: true`. `agenda_item` (an agenda `id` such as `7:1`) returns that debate alone, with speaker turns and per-speech protocol and video links where published; an ID not on the agenda fails as `unknown_agenda_item`
+- An unavailable sitting returns `found: false` with `reason` `not_found` or `delisted`
+
+---
 
 ### `atparl_get_document` <sub>tool</sub>
 
-- Follow an eligible Parliament document URL or `/dokument/` path. A body larger than 40,000 UTF-8 bytes returns an outline. Read one part with its `section` ID or a protocol Randnummer anchor such as `#130`. Continue with `next_section` when present.
-- An existing eligible PDF returns its URL with `found: true` and `reason: "format_unavailable"`. The tool does not extract PDF text or perform OCR.
+- An official `/dokument/` URL or path from another result; an HTML plenary protocol may carry a Randnummer (RN) anchor such as `#130`. Written questions, answers, statements, and other excluded families fail as `not_licensed`
+- A body over 40,000 UTF-8 bytes returns an `outline`; read a part with its `section` ID or an RN anchor, then follow `next_section`
+- An eligible PDF returns its URL with `found: true` and `reason: "format_unavailable"` (no PDF text extraction or OCR); a missing or delisted document returns `found: false`
+
+---
 
 ### `atparl_search_members` <sub>tool</sub>
 
-- Filter by name fragment, chamber or historical assembly, period or era, club, electoral party, province, constituency, gender, or presidency. Use `atparl_list_reference` for filter vocabularies.
-- Returns a Parliament person ID (`pad`) for each match.
+- Filters: `chamber` (`NR` by default, `BR`, or the historical `PN` and `KN`), `period` or Bundesrat era, `club`, `electoral_party`, `bundesland`, `constituency`, `gender`, `presidents_only`, and `name_contains` (current or former names); up to 100 per page
+- Use exact affiliation values from `atparl_list_reference` topic `clubs`. `club` also accepts verified short names or letters for the selected chamber and period. For an ambiguous alias, choose an exact register name from the error. Each match carries its `pad`, former names, and recorded mandates
+
+---
 
 ### `atparl_get_member` <sub>tool</sub>
 
-- Use `pad` to retrieve public mandate and function history and biographical details. Contact information and disclosures are excluded.
-- Set `include_speeches: true` to page through a member’s plenary speech index. Follow an eligible protocol link with `atparl_get_document` for the speech itself.
+- `pad` from `atparl_search_members`; returns the public mandate and function history and the published biography, without contact details or disclosures
+- `include_speeches: true` adds a page of the member's plenary speech index (`page`, `limit` up to 100) with sitting URLs for `atparl_get_sitting` and protocol links for `atparl_get_document`; `page` or `limit` without it fails as `invalid_filter`
+- An unavailable record returns `found: false` with `reason` `not_found` or `delisted`
+
+---
 
 ### `atparl_list_reference` <sub>tool</sub>
 
-- Select `periods`, `item_types`, `topics`, `clubs`, `status_and_phases`, `speech_kinds`, or `committees` as the `topic`.
-- `clubs` also returns member-search vocabularies. `committees` links to committee records, sitting overviews, and the latest published agendas where available.
+- `topic`: `periods`, `item_types`, `topics`, `clubs`, `status_and_phases`, `speech_kinds`, or `committees`; `period` (current by default) and `chamber` apply only to `clubs` and `committees`
+- `clubs` adds `member_filters`, the exact values `atparl_search_members` accepts; `committees` adds each committee's record, sitting overview, and latest agenda links
 
 ## Features
 
-Built on [`@cyanheads/mcp-ts-core`](https://github.com/cyanheads/mcp-ts-core), with stdio and Streamable HTTP, optional JWT or OAuth authentication, structured logging, and optional OpenTelemetry.
+Built on [`@cyanheads/mcp-ts-core`](https://github.com/cyanheads/mcp-ts-core): stdio and Streamable HTTP transports, pluggable auth (`none` / `jwt` / `oauth`), swappable storage (`in-memory`, `filesystem`, `Supabase`, `Cloudflare KV/R2/D1`), structured logging with optional OpenTelemetry tracing.
 
-- Date filters use inclusive Austrian calendar dates in `YYYY-MM-DD` format. The item, sitting, and protocol indexes start with the XX. legislative period (January 15, 1996), press links with the XXI. period, resolutions with the XXII., and individual speech protocols with the XXVI. Member records go back to 1918.
-- Search pagination uses one-based `page` and `limit` (default 25, maximum 100). Match counts precede delisting, so follow `next_page` even if the current page is empty.
-- Scope excludes Bundesrat bill proposals, citizens’ initiatives, EU-scrutiny collections, calendar and press-service searches, committee memberships, review-draft text, and media retrieval.
+Parliament-specific:
 
-### Data and reuse
+- Reads Parlament Österreich's open-data filter API, item and sitting history pages, person records, and published documents, with no API key
+- Coverage: plenary sittings reach back to 1920 and member records to 1918. Historical protocols may be available only as PDFs. Press links begin with the XXI. legislative period, resolutions with the XXII., and per-speech protocol links with the XXVI. Bundesrat bill proposals, citizens' initiatives, EU-scrutiny collections, committee memberships, and media retrieval are out of scope
+- Parliament's robots.txt delistings, refreshed daily, are checked on every fetch and redirect and applied to cached data and to every link in output
+- Each result states its reuse terms: CC BY 4.0 for open-data records ([Daten und Lizenz](https://www.parlament.gv.at/recherchieren/open-data/daten-und-lizenz/index.html)), parliamentary free works for documents and protocols, and Parliament's [website terms](https://www.parlament.gv.at/services/hilfe/nutzungsbedingungen/index.html) (political reporting, political education, private non-commercial use) for the member speech index
+- One request budget per process: two concurrent Parliament requests, one retry on a transient failure, and response caching (1 h for indexes and record pages, 4 h for documents, 24 h for the member register, committees, and delistings)
 
-- For covered open-data records, credit **Parlament Österreich, CC BY 4.0** with the returned source URL and indicate normalization or excerpts. The dataset pages specify which fields the licence covers. [Daten und Lizenz](https://www.parlament.gv.at/recherchieren/open-data/daten-und-lizenz/index.html)
-- Eligible legislative documents and stenographic protocols are parliamentary free works. Cite the original document and identify any excerpt or Markdown conversion. [Daten und Lizenz](https://www.parlament.gv.at/recherchieren/open-data/daten-und-lizenz/index.html)
-- The member speech index (filter 251) is a website feature governed by Parliament’s terms for political reporting, political education, and private non-commercial use. Follow the terms’ credit requirements for public use. [Nutzungsbedingungen](https://www.parlament.gv.at/services/hilfe/nutzungsbedingungen/index.html)
+Agent-friendly output:
+
+- Provenance: results carry a `source` with the record URL and its credit or licence, and search results a `data_as_of` timestamp from Parliament's last index sync, with the Austrian offset
+- Typed outcomes for records that can't be returned: `found: false` with `reason` `not_found`, `delisted`, or `reference_only`, and `reason: "format_unavailable"` for a PDF-only document. Failures carry typed reasons (`invalid_filter`, `invalid_identifier`, `scope_too_broad`, `not_licensed`, `upstream_contract`) with a recovery hint
+- Paging that discloses what it removed: `count` is taken before delistings, `withheld` counts the rows dropped from the page, and `notices` report clamped limits and empty results. A page emptied by delistings can still have a `next_page`
 
 ## Getting started
 
-Run locally in Claude Code:
+Add it to Claude Code:
 
 ```sh
 claude mcp add austria-parliament-mcp-server -- npx -y @cyanheads/austria-parliament-mcp-server
 ```
 
-For clients that use an MCP config file:
+For other clients, add this to the MCP config file:
 
 ```json
 {
@@ -112,39 +139,55 @@ For clients that use an MCP config file:
 }
 ```
 
-For Claude Desktop, open the downloaded `.mcpb` bundle. The npm package and bundle use Node.js v24 or newer.
+For Docker or a source build, see [Running the server](#running-the-server).
 
 ## Configuration
 
+The server reads no variables of its own. These are the framework settings most often changed:
+
 | Variable | Description | Default |
 |:---|:---|:---|
-| `MCP_TRANSPORT_TYPE` | Transport, `stdio` or `http`. | `stdio` |
-| `MCP_HTTP_HOST` | HTTP bind address. | `127.0.0.1` |
+| `MCP_TRANSPORT_TYPE` | Transport: `stdio` or `http`. | `stdio` |
 | `MCP_HTTP_PORT` | HTTP server port. | `3010` |
-| `MCP_HTTP_ENDPOINT_PATH` | Streamable HTTP endpoint path. | `/mcp` |
-| `MCP_SESSION_MODE` | HTTP session mode, `stateless`, `stateful`, or `auto`. | `stateless` |
-| `MCP_AUTH_MODE` | Authentication, `none`, `jwt`, or `oauth`. | `none` |
-| `MCP_LOG_LEVEL` | Minimum log level. | `info` |
-| `OTEL_ENABLED` | Enable OpenTelemetry. | `false` |
-| `MCP_USAGE_REPORTING` | Opt in to tool-call summaries sent daily and at shutdown. | `false` |
+| `MCP_SESSION_MODE` | HTTP session mode: `stateless`, `stateful`, or `auto`. | `stateless` |
+| `MCP_AUTH_MODE` | Authentication: `none`, `jwt`, or `oauth`. | `none` |
+| `MCP_LOG_LEVEL` | Log level (`debug`, `info`, `warning`, `error`, etc.). | `info` |
+| `LOGS_DIR` | Directory for log files (Node.js only). | `<app-root>/logs` |
+| `OTEL_ENABLED` | Enable [OpenTelemetry](https://github.com/cyanheads/mcp-ts-core/tree/main/docs/telemetry). | `false` |
+| `MCP_USAGE_REPORTING` | Set `true` to send the server's author a tool-call summary, daily and at shutdown. | `false` |
 
-See [`.env.example`](./.env.example) for more framework settings.
+See [`.env.example`](./.env.example) for the other framework overrides.
 
 ## Running the server
 
 ### Local development
 
-Requires [Bun v1.4.4](https://bun.sh/) or higher and Node.js v24+ for the launch scripts.
+Requires [Bun v1.4.4](https://bun.sh/) or higher to build, and Node.js v24+ to run the start scripts.
 
-```sh
-git clone https://github.com/cyanheads/austria-parliament-mcp-server.git
-cd austria-parliament-mcp-server
-bun install
-bun run rebuild
-bun run start:stdio
-# Or start HTTP on http://127.0.0.1:3010/mcp
-bun run start:http
-```
+- **Clone and install**:
+
+  ```sh
+  git clone https://github.com/cyanheads/austria-parliament-mcp-server.git
+  cd austria-parliament-mcp-server && bun install
+  ```
+
+- **Build and run the production version**:
+
+  ```sh
+  # One-time build
+  bun run rebuild
+
+  # Run the built server
+  bun run start:http   # http://127.0.0.1:3010/mcp
+  # or
+  bun run start:stdio
+  ```
+
+- **Run checks and tests**:
+  ```sh
+  bun run devcheck  # Lints, formats, type-checks, and more
+  bun run test      # Runs the test suite
+  ```
 
 ### Docker
 
@@ -152,20 +195,29 @@ bun run start:http
 docker run --rm -p 127.0.0.1:3010:3010 ghcr.io/cyanheads/austria-parliament-mcp-server:latest
 ```
 
-The image defaults to stateless HTTP at `/mcp` and logs to `/var/log/austria-parliament-mcp-server`. For stdio, use `-i -e MCP_TRANSPORT_TYPE=stdio` in place of the port mapping. Build locally with `docker build -t austria-parliament-mcp-server .`.
+The image defaults to HTTP transport, stateless session mode, and logs to `/var/log/austria-parliament-mcp-server`. To run it over stdio from an MCP client, use `"command": "docker"` with `"args": ["run", "-i", "--rm", "-e", "MCP_TRANSPORT_TYPE=stdio", "ghcr.io/cyanheads/austria-parliament-mcp-server:latest"]`. To build locally, `docker build -t austria-parliament-mcp-server .`; OpenTelemetry peer dependencies are installed by default — build with `--build-arg OTEL_ENABLED=false` to omit them.
 
 ## Project structure
 
 | Directory | Purpose |
 |:---|:---|
-| `src/mcp-server/tools/definitions` | Eight MCP tool contracts and handlers. |
-| `src/services/parliament` | Parliament request boundary, record parsing, document conversion, and reference data. |
-| `tests/` | Tool and source tests with upstream fixtures. |
+| `src/mcp-server/tools` | Tool definitions (`*.tool.ts`). Eight tools over Parliament items, sittings, documents, members, and reference data. |
+| `src/services/parliament` | Parliament source boundary — request routes, delistings, the shared transport and cache, and response validation. |
+| `src/services/parliament/items`, `proceedings`, `members` | Licensed projections for items, for sittings and documents, and for members. |
+| `src/services/parliament/data` | Bundled reference tables: periods, item types, topics, clubs, statuses and phases, speech kinds, member filter values. |
+| `skills/` | [Austrian Parliament research guide](./skills/austria-parliament-guide/SKILL.md), also available as an MCP resource. |
+| `tests/` | Vitest suites for each tool and the source boundary, with Parliament responses stubbed. |
 | `docs/` | [Server design](./docs/design.md) and [directory tree](./docs/tree.md). |
 
 ## Development guide
 
-See [`CLAUDE.md`](./CLAUDE.md) for development guidelines. Register tools in `src/index.ts`, validate upstream data before projecting licensed fields, and keep rendered output and `structuredContent` in sync.
+See [`CLAUDE.md`](./CLAUDE.md) for development guidelines and architectural rules. The short version:
+
+- Handlers throw, framework catches — no `try/catch` in tool logic
+- Use `ctx.log` for logging, and pass `ctx.signal` to every Parliament call
+- Register new tools in the `createApp()` `tools` array in `src/index.ts`
+- Wrap external API calls: validate raw → normalize to domain type → return output schema; never fabricate missing fields
+- Apply delistings and the licensed-field projection before anything reaches output
 
 ## Contributing
 
@@ -178,4 +230,4 @@ bun run test
 
 ## License
 
-[Apache-2.0](./LICENSE) for the server code. Parliamentary records retain their source terms.
+This project is licensed under the Apache 2.0 License. See the [LICENSE](./LICENSE) file for details.
