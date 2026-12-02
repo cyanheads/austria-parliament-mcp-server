@@ -1,0 +1,576 @@
+/** Filter 101 queries and licensed row projections. */
+import { z } from '@cyanheads/mcp-ts-core';
+import { validationError } from '@cyanheads/mcp-ts-core/errors';
+import { blankAsUnset } from '../blank-as-unset.js';
+import { fold, isoDate, ORIGIN, textOf, viennaTimestamp } from '../common.js';
+import {
+  CURRENT_PERIOD,
+  clubs,
+  itemTypes,
+  periodCode,
+  periods,
+  statusesAndPhases,
+  topics,
+} from '../reference-data.js';
+import { type FilterRow, getSource } from '../source.js';
+import {
+  type Chamber,
+  type Family,
+  familyOf,
+  itemPath,
+  safeCitation,
+  upstreamContract,
+} from './item-identity.js';
+
+const positiveNumber = z.number().int().positive();
+const exactTerm = z.string().min(1);
+const itemFamily = z.enum([
+  'government_bill',
+  'motion',
+  'committee_report',
+  'resolution',
+  'petition',
+  'written_question',
+]);
+export const itemSearchInput = z.strictObject({
+  chamber: blankAsUnset(z.enum(['NR', 'BR'])).describe(
+    'NR for Nationalrat or BR for Bundesrat. Omit for both.',
+  ),
+  type: blankAsUnset(itemFamily).describe(
+    'Item family from atparl_list_reference with topic item_types.',
+  ),
+  subtype: blankAsUnset(z.string().trim().min(1)).describe(
+    'Item subtype code from atparl_list_reference with topic item_types.',
+  ),
+  period: blankAsUnset(
+    z.union([
+      z.string().trim().min(1).describe('Roman period code or digit string.'),
+      positiveNumber.describe('Arabic legislative period number.'),
+    ]),
+  ).describe(
+    'Concurrent Nationalrat period as a Roman or Arabic number. Defaults to the current period without a date window.',
+  ),
+  date_from: blankAsUnset(z.iso.date()).describe(
+    'Earliest Austrian entry date, inclusive, YYYY-MM-DD.',
+  ),
+  date_to: blankAsUnset(z.iso.date()).describe(
+    'Latest Austrian entry date, inclusive, YYYY-MM-DD.',
+  ),
+  topic: blankAsUnset(exactTerm).describe(
+    'Exact German topic from atparl_list_reference with topic topics.',
+  ),
+  keyword: blankAsUnset(exactTerm).describe('Exact, case-sensitive keyword from a result.'),
+  eurovoc: blankAsUnset(exactTerm).describe(
+    'Exact, case-sensitive German EuroVoc term from a result.',
+  ),
+  club: blankAsUnset(z.string().trim().min(1)).describe(
+    'Club short name or unambiguous period-specific club letter from atparl_list_reference with topic clubs.',
+  ),
+  person: blankAsUnset(z.string().regex(/^[1-9]\d*$/)).describe(
+    'Decimal member PAD from atparl_search_members.',
+  ),
+  number: positiveNumber
+    .optional()
+    .describe('Exact parliamentary item number. Omit number_from and number_to when supplied.'),
+  number_from: positiveNumber.optional().describe('Inclusive lower bound on item number.'),
+  number_to: positiveNumber.optional().describe('Inclusive upper bound on item number.'),
+  title_contains: blankAsUnset(z.string().trim().min(1)).describe(
+    'Case- and accent-insensitive title substring. Excludes written questions.',
+  ),
+  page: positiveNumber.default(1).describe('One-based result page.'),
+  limit: positiveNumber
+    .default(25)
+    .describe(
+      'Candidate records per page. Maximum effective size is 100, with a notice when reduced.',
+    ),
+});
+type SearchInput = z.infer<typeof itemSearchInput>;
+const searchRow = z
+  .object({
+    id: z.string().describe('Canonical ID for atparl_get_item.'),
+    url: z.string().describe('Official Parliament item URL.'),
+    citation: z.string().describe('Official Parliament citation.'),
+    chamber: z.enum(['NR', 'BR']).describe('Nationalrat or Bundesrat.'),
+    period: z.string().describe('Concurrent Nationalrat legislative period.'),
+    type: itemFamily.describe('Item family accepted by the type filter.'),
+    subtype: z.string().describe('Item subtype code accepted by the subtype filter.'),
+    subtype_label: z.string().nullable().describe('German subtype label.'),
+    title: z.string().nullable().describe('Licensed title. Null for written questions.'),
+    entry_date: z.iso.date().nullable().describe('Austrian calendar date of entry.'),
+    status: z
+      .object({
+        code: z.number().nullable().describe('Numeric source status.'),
+        label: z.string().nullable().describe('Verified German label for the status.'),
+      })
+      .describe('Current status as indexed.'),
+    phase: z.string().nullable().describe('Indexed phase code.'),
+    topics: z
+      .array(z.string().describe('Exact German topic accepted by the topic filter.'))
+      .describe('Published topics.'),
+    keywords: z
+      .array(z.string().describe('Exact source keyword.'))
+      .describe('Published licensed keywords.'),
+    eurovoc: z
+      .array(z.string().describe('Exact German EuroVoc term.'))
+      .describe('Published licensed EuroVoc terms.'),
+    person_pads: z
+      .array(z.string().describe('Positive Parliament person ID.'))
+      .describe('Indexed people without role inference.'),
+    clubs: z
+      .array(
+        z
+          .object({
+            name: z.string().describe('Published club short name.'),
+            code: z.string().nullable().describe('Verified chamber- and period-specific letter.'),
+          })
+          .describe('One published club association.'),
+      )
+      .describe('Indexed club associations.'),
+    third_reading_vote: z
+      .object({
+        in_favor: z
+          .array(z.string().describe('Club short name.'))
+          .describe('Clubs voting in favor.'),
+        against: z.array(z.string().describe('Club short name.')).describe('Clubs voting against.'),
+        text: z.string().nullable().describe('Source vote wording.'),
+      })
+      .nullable()
+      .describe('Third-reading vote summary when indexed.'),
+  })
+  .describe('A matching parliamentary item.');
+export const itemSearchOutput = z.object({
+  items: z.array(searchRow).describe('Licensed matches on this candidate page.'),
+  count: z.number().int().describe('Candidate count before checking delistings.'),
+  page: positiveNumber.describe('One-based candidate page.'),
+  limit: positiveNumber.describe('Effective maximum candidate page size.'),
+  next_page: positiveNumber.nullable().describe('Next candidate page number, if present.'),
+  has_more: z.boolean().describe('Whether any candidate pages follow this page.'),
+  data_as_of: z
+    .string()
+    .nullable()
+    .describe('Oldest synchronization timestamp among queried scopes, with Austrian offset.'),
+  filters: z
+    .object({
+      ...itemSearchInput.omit({ page: true, limit: true, period: true }).shape,
+      period: z
+        .string()
+        .optional()
+        .describe('Effective concurrent Nationalrat period, if restricted.'),
+      chambers: z
+        .array(z.enum(['NR', 'BR']).describe('Nationalrat or Bundesrat.'))
+        .describe('Queried chambers.'),
+      types: z
+        .array(itemFamily.describe('One queried item family.'))
+        .describe('Queried item families.'),
+      club_short_name: z
+        .string()
+        .optional()
+        .describe('Exact upstream club selector derived from the input.'),
+    })
+    .describe('Effective search scope including implicit selectors.'),
+  withheld: z.number().int().describe('Delisted rows removed from this candidate page.'),
+  withheld_reason: z
+    .literal('delisted')
+    .optional()
+    .describe('Reason rows on this page were withheld.'),
+  notices: z
+    .array(z.string().describe('Search notice.'))
+    .describe('Selection and pagination disclosures.'),
+  source: z
+    .object({
+      url: z.string().describe('Official Parliament search page.'),
+      attribution: z.string().describe('Rights holder and applicable license.'),
+      changes: z.string().describe('How published index data was transformed.'),
+    })
+    .describe('Source attribution.'),
+});
+
+type ReferenceType = (typeof itemTypes)[number];
+type SearchScope = { chamber: Chamber; types: ReferenceType[]; subtype?: string };
+type Dimensions = Record<string, (string | number)[]>;
+const upstreamSort = { rnr: 27, direction: 'DESC' } as const;
+const MAX_TITLE_CANDIDATES = 7000;
+
+function invalidFilter(message: string): never {
+  throw validationError(message, { reason: 'invalid_filter' });
+}
+
+function scopesFor(input: SearchInput): SearchScope[] {
+  const selected = itemTypes.filter(
+    (entry) =>
+      (!input.chamber || input.chamber === entry.chamber) &&
+      (!input.type || input.type === familyOf(entry.vhg)) &&
+      (!input.subtype || entry.subtypes.some((subtype) => subtype.doktyp === input.subtype)),
+  );
+  if (!selected.length)
+    invalidFilter(
+      'The chamber, type and subtype must name a supported combination from atparl_list_reference.',
+    );
+  if (input.title_contains && selected.every((entry) => familyOf(entry.vhg) === 'written_question'))
+    invalidFilter(
+      'Title matching is unavailable for written questions. Use a topic, period, person or item number.',
+    );
+  const scopes: SearchScope[] = [];
+  for (const chamber of ['NR', 'BR'] as const) {
+    const ordinary = selected.filter(
+      (entry) => entry.chamber === chamber && familyOf(entry.vhg) !== 'written_question',
+    );
+    const questions = selected.filter(
+      (entry) => entry.chamber === chamber && familyOf(entry.vhg) === 'written_question',
+    );
+    for (const types of [ordinary, ...(input.title_contains ? [] : [questions])]) {
+      if (types.length)
+        scopes.push({ chamber, types, ...(input.subtype && { subtype: input.subtype }) });
+    }
+  }
+  return scopes;
+}
+
+function resolveClub(value: string, chambers: Chamber[], period: string | undefined): string {
+  const available = Object.entries(clubs)
+    .filter(([gp]) => !period || gp === period)
+    .flatMap(([, group]) => chambers.flatMap((chamber) => group[chamber]));
+  const needle = value.toLocaleUpperCase('de-AT');
+  const exact = available.find((club) => club.short_name.toLocaleUpperCase('de-AT') === needle);
+  if (exact && needle.length > 1) return exact.short_name;
+  const matches = new Set(
+    available
+      .filter(
+        (club) => club.code === needle || club.short_name.toLocaleUpperCase('de-AT') === needle,
+      )
+      .map((club) => club.short_name),
+  );
+  const [match] = matches;
+  if (!match)
+    invalidFilter(
+      'The club is unknown in this chamber and period. Check clubs in atparl_list_reference.',
+    );
+  if (matches.size !== 1)
+    invalidFilter(
+      'The club letter matches multiple short names. Supply a chamber and period or the exact club short name.',
+    );
+  return match;
+}
+
+export function clubAlias(
+  value: string,
+  chamber: Chamber,
+  period: string,
+  byCode: boolean,
+): { code: string | null; name: string } {
+  const options = Object.entries(clubs).find(([key]) => key === period)?.[1][chamber] ?? [];
+  if (!byCode)
+    return { name: value, code: options.find((club) => club.short_name === value)?.code ?? null };
+  const matches = options.filter((club) => club.code === value);
+  const name = matches.length === 1 ? matches[0]?.short_name : null;
+  return { name: name ?? value, code: value };
+}
+
+const stringList = z.array(z.string());
+function list(value: unknown): string[] {
+  if (value == null || value === '') return [];
+  let data: unknown = value;
+  if (typeof value === 'string') {
+    try {
+      data = JSON.parse(value);
+    } catch {
+      upstreamContract('The item index returned a malformed list column.');
+    }
+  }
+  const parsed = stringList.safeParse(data);
+  if (!parsed.success) upstreamContract('The item index returned a malformed list column.');
+  return parsed.data;
+}
+
+const candidateSchema = z.object({
+  HIS_URL: z.string().min(1),
+  ZITATION: z.string().min(1),
+  NRBR: z.enum(['NR', 'BR']),
+  GP_CODE: z.string().min(1),
+  VHG: z.string().min(1),
+  DOKTYP: z.string().min(1),
+  WENTRY_ID: z.union([positiveNumber, z.string().regex(/^[1-9]\d*$/)]),
+  PFAD: z.string().nullish(),
+  DOKTYP_LANG: z.string().nullish(),
+  DATUM_VON: z.string().nullish(),
+  PHASEN_BIS: z.union([z.number().int(), z.string().regex(/^\d+$/)]).nullish(),
+  STATUS: z.union([z.number().int(), z.string().regex(/^\d+$/)]).nullish(),
+  VOTE_TEXT: z.string().nullish(),
+});
+function rowOf(raw: FilterRow, scope: SearchScope) {
+  const parsed = candidateSchema.safeParse({ ...raw, WENTRY_ID: raw.WENTRY_ID ?? raw['#27'] });
+  if (!parsed.success)
+    upstreamContract('The item index omitted or malformed a required row field.');
+  const row = parsed.data;
+  const entry = scope.types.find((type) => type.vhg === row.VHG);
+  const type = familyOf(row.VHG);
+  const subtype = entry?.subtypes.find((option) => option.doktyp === row.DOKTYP);
+  const path = itemPath(row.HIS_URL);
+  if (
+    !entry ||
+    !type ||
+    !subtype ||
+    (scope.subtype && scope.subtype !== row.DOKTYP) ||
+    row.NRBR !== scope.chamber ||
+    !path ||
+    !safeCitation(row.ZITATION) ||
+    !path.startsWith(`/gegenstand/${row.NRBR === 'BR' ? 'BR' : row.GP_CODE}/`) ||
+    (subtype.sample?.ityp && path.split('/')[3] !== subtype.sample.ityp)
+  )
+    upstreamContract('The item index returned an out-of-scope row.');
+  const status = row.STATUS == null ? null : Number(row.STATUS);
+  const restricted = type === 'written_question';
+  const statusLabel =
+    statusesAndPhases.statuses.find((option) => option.code === status)?.label ?? null;
+  const yes = restricted ? [] : list(raw.VOTE_YES);
+  const no = restricted ? [] : list(raw.VOTE_NO);
+  const voteText = restricted || !row.VOTE_TEXT ? null : textOf(row.VOTE_TEXT);
+  const item: z.infer<typeof searchRow> = {
+    id: path.slice('/gegenstand/'.length),
+    url: `${ORIGIN}${path}`,
+    citation: row.ZITATION,
+    chamber: row.NRBR,
+    period: row.GP_CODE,
+    type,
+    subtype: row.DOKTYP,
+    subtype_label: restricted ? subtype.label : row.DOKTYP_LANG ? textOf(row.DOKTYP_LANG) : null,
+    title: restricted || !row.PFAD ? null : textOf(row.PFAD),
+    entry_date: row.DATUM_VON ? isoDate(row.DATUM_VON) : null,
+    status: { code: status, label: statusLabel },
+    phase: row.PHASEN_BIS == null ? null : String(row.PHASEN_BIS),
+    topics: list(raw.THEMEN),
+    keywords: restricted ? [] : list(raw.SW),
+    eurovoc: restricted ? [] : list(raw.EUROVOC),
+    person_pads: list(raw.PAD_INTERN).filter((pad) => /^[1-9]\d*$/.test(pad)),
+    clubs: list(raw.FRAK_CODE).map((name) => clubAlias(name, row.NRBR, row.GP_CODE, false)),
+    third_reading_vote:
+      yes.length || no.length || voteText ? { in_favor: yes, against: no, text: voteText } : null,
+  };
+  return { order: BigInt(row.WENTRY_ID), item };
+}
+
+function dimensionsFor(
+  input: SearchInput,
+  scope: SearchScope,
+  period?: string,
+  club?: string,
+): Dimensions {
+  const question = scope.types.every((type) => familyOf(type.vhg) === 'written_question');
+  return {
+    NRBR: [scope.chamber],
+    VHG: scope.types.map((entry) => entry.vhg),
+    ...(scope.subtype
+      ? { DOKTYP: [scope.subtype] }
+      : question
+        ? {
+            DOKTYP: scope.types.flatMap((entry) => entry.subtypes.map((subtype) => subtype.doktyp)),
+          }
+        : {}),
+    ...(period && { GP_CODE: [period] }),
+    ...((input.date_from || input.date_to) && {
+      DATUM_VON: [input.date_from ?? '', input.date_to ?? ''],
+    }),
+    ...(input.topic && { THEMEN: [input.topic] }),
+    ...(input.keyword && { SW: [input.keyword] }),
+    ...(input.eurovoc && { EUROVOC: [input.eurovoc] }),
+    ...(club && { FRAK_CODE: [club] }),
+    ...(input.person && { PAD_INTERN: [input.person] }),
+    ...(input.number
+      ? { INRNUM: [String(input.number), String(input.number)] }
+      : (input.number_from || input.number_to) && {
+          INRNUM: [
+            String(input.number_from ?? 1),
+            String(input.number_to ?? Number.MAX_SAFE_INTEGER),
+          ],
+        }),
+  };
+}
+
+type Candidate = ReturnType<typeof rowOf>;
+type ScopeQuery = { scope: SearchScope; dimensions: Dimensions };
+function compareCandidates(left: Candidate, right: Candidate): number {
+  return left.order > right.order
+    ? -1
+    : left.order < right.order
+      ? 1
+      : left.item.id.localeCompare(right.item.id);
+}
+
+async function queryPage(
+  queries: ScopeQuery[],
+  page: number,
+  limit: number,
+  title: string | undefined,
+  signal: AbortSignal,
+) {
+  const source = getSource();
+  const start = (page - 1) * limit;
+  const titleMatches = title ? fold(title) : null;
+  const pageSize = title ? 1 : queries.length === 1 ? limit : 100;
+  const initial = await Promise.all(
+    queries.map(async ({ scope, dimensions }) => {
+      const queryPage = title || queries.length > 1 ? 1 : page;
+      const response = await source.filter(
+        101,
+        dimensions,
+        { page: queryPage, pageSize, sort: upstreamSort },
+        signal,
+      );
+      return {
+        scope,
+        dimensions,
+        response,
+        page: queryPage,
+        rows: response.rows.map((row) => rowOf(row, scope)),
+        index: 0,
+      };
+    }),
+  );
+  const dataAsOf =
+    initial
+      .map(({ response }) => response.lastSync && viennaTimestamp(response.lastSync))
+      .filter(Boolean)
+      .sort()
+      .at(0) || null;
+  const count = initial.reduce((total, { response }) => total + response.count, 0);
+  if (titleMatches !== null) {
+    if (count > MAX_TITLE_CANDIDATES)
+      throw validationError(
+        'Title matching exceeds 7,000 candidates. Narrow by type, date or topic.',
+        { reason: 'scope_too_broad', count },
+      );
+    const hits = (
+      await Promise.all(
+        initial.map(async ({ scope, dimensions, response }) => {
+          if (!response.count) return [];
+          const all = await source.filter(101, dimensions, { showAll: true }, signal);
+          if (all.count !== all.rows.length)
+            upstreamContract('The item index returned an incomplete title-search scope.');
+          return all.rows.map((row) => rowOf(row, scope));
+        }),
+      )
+    )
+      .flat()
+      .filter(({ item }) => item.title !== null && fold(item.title).includes(titleMatches))
+      .sort(compareCandidates);
+    return { count: hits.length, rows: hits.slice(start, start + limit), dataAsOf };
+  }
+  if (start >= count) return { count, rows: [], dataAsOf };
+  const [single] = initial;
+  if (initial.length === 1 && single) return { count, rows: single.rows, dataAsOf };
+
+  const rows: Candidate[] = [];
+  for (let index = 0; index < Math.min(start + limit, count); index++) {
+    signal.throwIfAborted();
+    const [head] = initial
+      .flatMap((stream) => {
+        const candidate = stream.rows[stream.index];
+        return candidate ? [{ stream, candidate }] : [];
+      })
+      .sort((a, b) => compareCandidates(a.candidate, b.candidate));
+    if (!head) upstreamContract('The item index ended before its reported count.');
+    if (index >= start) rows.push(head.candidate);
+    const stream = head.stream;
+    stream.index++;
+    if (
+      stream.index === stream.rows.length &&
+      stream.page < stream.response.pages &&
+      index + 1 < start + limit
+    ) {
+      stream.page++;
+      const result = await source.filter(
+        101,
+        stream.dimensions,
+        { page: stream.page, pageSize, sort: upstreamSort },
+        signal,
+      );
+      stream.rows = result.rows.map((row) => rowOf(row, stream.scope));
+      if (!stream.rows.length)
+        upstreamContract('The item index returned an empty page inside a result stream.');
+      stream.index = 0;
+    }
+  }
+  return { count, rows, dataAsOf };
+}
+
+/** Query the index in WENTRY_ID order and apply record exclusions to the selected page. */
+export async function searchItemIndex(
+  input: SearchInput,
+  signal: AbortSignal,
+): Promise<z.infer<typeof itemSearchOutput>> {
+  const { page, limit: suppliedLimit, period: suppliedPeriod, ...filters } = input;
+  const limit = Math.min(suppliedLimit, 100);
+  if (input.date_from && input.date_to && input.date_from > input.date_to)
+    invalidFilter('date_from must be on or before date_to.');
+  if (
+    (input.number && (input.number_from || input.number_to)) ||
+    (input.number_from && input.number_to && input.number_from > input.number_to)
+  )
+    invalidFilter('Specify an exact item number or ordered inclusive number bounds.');
+  if (input.topic && !topics.some((topic) => topic === input.topic))
+    invalidFilter('The topic must be an exact German THEMEN value from atparl_list_reference.');
+  const period =
+    suppliedPeriod !== undefined
+      ? periodCode(suppliedPeriod)
+      : input.date_from || input.date_to
+        ? undefined
+        : CURRENT_PERIOD;
+  if (period && !periods.some((entry) => entry.code === period && entry.member_chamber === 'NR'))
+    invalidFilter('Use a Nationalrat legislative period for item searches.');
+  const scopes = scopesFor(input);
+  const chambers = [...new Set(scopes.map((scope) => scope.chamber))];
+  const types = [
+    ...new Set(
+      scopes.flatMap((scope) =>
+        scope.types
+          .map((entry) => familyOf(entry.vhg))
+          .filter((type): type is Family => type !== undefined),
+      ),
+    ),
+  ];
+  const club = input.club ? resolveClub(input.club, chambers, period) : undefined;
+  const policy = await getSource().delistings(signal);
+  const { count, rows, dataAsOf } = await queryPage(
+    scopes.map((scope) => ({ scope, dimensions: dimensionsFor(input, scope, period, club) })),
+    page,
+    limit,
+    input.title_contains,
+    signal,
+  );
+  const items = rows.flatMap(({ item }) => (policy.blocked(item.url) ? [] : [item]));
+  const withheld = rows.length - items.length;
+  const notices: string[] = [];
+  if (suppliedLimit !== limit) notices.push('The requested limit was clamped to 100.');
+  if (!count) {
+    notices.push('No parliamentary items matched the effective filters.');
+    if (input.keyword || input.eurovoc)
+      notices.push(
+        "Keywords and EuroVoc terms use exact, case-sensitive values. Copy them from a result's keywords or eurovoc fields.",
+      );
+  }
+  if (count && !rows.length) notices.push('This page is beyond the end of the matching items.');
+  return {
+    items,
+    count,
+    page,
+    limit,
+    next_page: page * limit < count ? page + 1 : null,
+    has_more: page * limit < count,
+    data_as_of: dataAsOf,
+    filters: {
+      ...filters,
+      ...(period && { period }),
+      chambers,
+      types,
+      ...(club && { club_short_name: club }),
+    },
+    withheld,
+    ...(withheld > 0 && { withheld_reason: 'delisted' }),
+    notices,
+    source: {
+      url: `${ORIGIN}/recherchieren/gegenstaende/`,
+      attribution: 'Parlament Österreich, CC BY 4.0',
+      changes: 'Normalized index fields with licensed metadata only.',
+    },
+  };
+}

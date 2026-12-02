@@ -1,0 +1,52 @@
+/** Search the Austrian Parliament member register by name or mandate. */
+import { tool, z } from '@cyanheads/mcp-ts-core';
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
+import { formatRecord } from '../../../services/parliament/common.js';
+import {
+  memberSourceSchema,
+  memberSummarySchema,
+  paginationInput,
+  paginationOutput,
+} from '../../../services/parliament/members/member-schemas.js';
+import {
+  memberFilters,
+  searchMemberRecords,
+} from '../../../services/parliament/members/search-member-records.js';
+
+/** Find Austrian Nationalrat, Bundesrat and historical assembly members. */
+export const searchMembers = tool('atparl_search_members', {
+  description:
+    'Find Austrian parliamentary members by current or former name, period, chamber and mandate affiliation. Pass a returned PAD to atparl_get_member for biography, public functions or plenary speech links.',
+  annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
+  input: z.strictObject({ ...memberFilters, ...paginationInput }),
+  output: z.object({
+    ...paginationOutput,
+    has_more: z.boolean().describe('Whether another candidate page is available'),
+    items: z.array(memberSummarySchema).describe('Matching parliamentary members'),
+    filters: z
+      .object({
+        ...memberFilters,
+        period: z.string().describe('Effective period code or Bundesrat era label'),
+      })
+      .describe('Effective roster filters'),
+    source: memberSourceSchema.describe('Member index source and licence'),
+  }),
+  errors: [
+    {
+      reason: 'invalid_filter',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'An unsupported or incompatible member filter was provided.',
+      recovery: 'Use exact member values and compatible periods from atparl_list_reference.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'upstream_contract',
+      code: JsonRpcErrorCode.SerializationError,
+      when: 'The member index returned an incompatible response.',
+      recovery: 'Retry once and retain the request ID if the error persists.',
+      thrownBy: 'service',
+    },
+  ],
+  handler: (input, ctx) => searchMemberRecords(input, ctx.signal),
+  format: (result) => formatRecord(result),
+});

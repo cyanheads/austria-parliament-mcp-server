@@ -1,0 +1,126 @@
+/** @fileoverview Parliament link, text and Austrian calendar projections. */
+import { serializationError } from '@cyanheads/mcp-ts-core/errors';
+import { escapeMarkdownInline, markdownLink } from '@cyanheads/mcp-ts-core/utils';
+import { load } from 'cheerio';
+import type { Delistings } from './source.js';
+
+export const ORIGIN = 'https://www.parlament.gv.at';
+
+export function absoluteUrl(value: string): string | null {
+  if (!value.trim()) return null;
+  const url = URL.parse(value, ORIGIN);
+  return url && ['http:', 'https:'].includes(url.protocol) && !url.username && !url.password
+    ? url.href
+    : null;
+}
+
+export function textOf(html: string): string {
+  const $ = load(html, {}, false);
+  $('script,style,template').remove();
+  $('br').replaceWith('\n');
+  $('p,div,li,tr').append('\n');
+  return $.root().text().replace(/\s+/gu, ' ').trim();
+}
+
+export function linksOf(html: string, policy: Delistings): { label: string; url: string }[] {
+  const $ = load(html, {}, false);
+  return $('a[href]')
+    .toArray()
+    .flatMap((a) => {
+      const url = absoluteUrl($(a).attr('href') ?? '');
+      if (!url || policy.blocked(url)) return [];
+      const parsed = new URL(url);
+      const match =
+        parsed.origin === ORIGIN &&
+        /^\/gegenstand\/[^/]+\/(J(?:PR)?(?:-BR)?|AB(?:PR)?(?:-BR)?)\/(\d+)\/?$/i.exec(
+          parsed.pathname,
+        );
+      if (
+        parsed.origin === ORIGIN &&
+        /^\/dokument\/[^/]+\/(?:J(?:PR)?|AB(?:PR)?|SN\w*)(?:-BR)?\//i.test(parsed.pathname)
+      )
+        return [];
+      return [
+        {
+          label: match
+            ? [match[2], match[1]].join('/')
+            : $(a).text().replace(/\s+/gu, ' ').trim() || url,
+          url,
+        },
+      ];
+    });
+}
+
+export function fold(value: string): string {
+  return value
+    .normalize('NFKD')
+    .replace(/\p{M}/gu, '')
+    .toLocaleLowerCase('de-AT')
+    .replaceAll('ß', 'ss');
+}
+
+export function isoDate(value: string): string | null {
+  const raw = value.trim();
+  const iso = /^(\d{4}-\d\d-\d\d)(?:$|[T ])/.exec(raw);
+  if (iso) return iso[1] ?? null;
+  const de = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:$|[ ,])/.exec(raw);
+  if (de) return [de[3], de[2]?.padStart(2, '0'), de[1]?.padStart(2, '0')].join('-');
+  // Some filters return Java Date.toString(), including an Austrian zone abbreviation.
+  const java = /^\w{3} (\w{3}) (\d{1,2}) \d\d:\d\d:\d\d (?:CET|CEST) (\d{4})$/.exec(raw);
+  if (!java) return null;
+  const month =
+    ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'].indexOf(
+      java[1] ?? '',
+    ) + 1;
+  return month
+    ? [java[3], String(month).padStart(2, '0'), java[2]?.padStart(2, '0')].join('-')
+    : null;
+}
+
+const austria = new Intl.DateTimeFormat('en-GB', {
+  timeZone: 'Europe/Vienna',
+  timeZoneName: 'longOffset',
+});
+export function viennaTimestamp(value: string): string {
+  const stamp = value.trim().replace(' ', 'T');
+  const utc = Date.parse(stamp + 'Z');
+  if (!Number.isFinite(utc))
+    throw serializationError('Invalid Parliament synchronization timestamp.', {
+      reason: 'upstream_contract',
+    });
+  const offsetAt = (ms: number) =>
+    austria
+      .formatToParts(ms)
+      .find((p) => p.type === 'timeZoneName')
+      ?.value.slice(3);
+  const initial = offsetAt(utc);
+  const hours = Number(initial?.slice(0, 3));
+  const offset = offsetAt(utc - hours * 3_600_000);
+  if (!offset)
+    throw serializationError('Invalid Austrian time offset.', { reason: 'upstream_contract' });
+  return stamp + offset;
+}
+
+/** Render all fields with nesting, including links, empty collections and null values. */
+export function formatRecord(result: object): { type: 'text'; text: string }[] {
+  const lines: string[] = [];
+  function render(value: unknown, depth: number, key?: string) {
+    const prefix = '  '.repeat(depth) + '- ' + (key ? escapeMarkdownInline(key) + ': ' : '');
+    if (value !== null && typeof value === 'object') {
+      const entries = Object.entries(value);
+      lines.push(prefix + (entries.length ? '' : Array.isArray(value) ? '[]' : '{}'));
+      for (const [childKey, child] of entries)
+        render(child, depth + 1, Array.isArray(value) ? undefined : childKey);
+    } else if (typeof value === 'string' && /^https?:\/\/[^\s]+$/.test(value)) {
+      lines.push(prefix + markdownLink(value, value));
+    } else if (key === 'markdown' && typeof value === 'string') {
+      lines.push(prefix + '\n\n' + value + '\n');
+    } else {
+      lines.push(
+        prefix + (typeof value === 'string' ? escapeMarkdownInline(value) : String(value)),
+      );
+    }
+  }
+  for (const [key, value] of Object.entries(result)) render(value, 0, key);
+  return [{ type: 'text', text: lines.join('\n') }];
+}

@@ -1,0 +1,628 @@
+{
+  "entries": {
+    "XX": {
+      "NR": [
+        {
+          "short_name": "F",
+          "code": "F",
+          "observed_nr_motion_count": 1024,
+          "observed_sponsor_code": "F",
+          "sample_citation": "ZA-20"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "L",
+          "code": "L",
+          "observed_nr_motion_count": 588,
+          "observed_sponsor_code": "L",
+          "sample_citation": "ZA-22"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        }
+      ],
+      "BR": [
+        {
+          "short_name": "F",
+          "code": "F",
+          "observed_sponsor_code": "F",
+          "sample_citation": "ZA-20"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "L",
+          "code": "L",
+          "observed_sponsor_code": "L",
+          "sample_citation": "ZA-22"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        },
+        {
+          "short_name": "OF",
+          "code": "A",
+          "observed_br_item_count": 49,
+          "sample_citation": "163/GO-BR/99"
+        }
+      ]
+    },
+    "XXI": {
+      "NR": [
+        {
+          "short_name": "F",
+          "code": "F",
+          "observed_nr_motion_count": 415
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        }
+      ],
+      "BR": [
+        {
+          "short_name": "F",
+          "code": "F"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        },
+        {
+          "short_name": "OF",
+          "code": "A",
+          "observed_br_item_count": 7,
+          "sample_citation": "2342/GO-BR/2002"
+        }
+      ]
+    },
+    "XXII": {
+      "NR": [
+        {
+          "short_name": "F",
+          "code": "F",
+          "observed_nr_motion_count": 423,
+          "observed_sponsor_code": "F",
+          "sample_citation": "413/UEA"
+        },
+        {
+          "short_name": "F-BZÖ",
+          "code": "F",
+          "observed_nr_motion_count": 61
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "Konvent",
+          "code": null,
+          "observed_nr_motion_count": 0
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        }
+      ],
+      "BR": [
+        {
+          "short_name": "F",
+          "code": "F",
+          "observed_sponsor_code": "F",
+          "sample_citation": "413/UEA"
+        },
+        {
+          "short_name": "F-BZÖ",
+          "code": "F"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "Konvent",
+          "code": null
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        },
+        {
+          "short_name": "OF",
+          "code": "A",
+          "observed_br_item_count": 173,
+          "sample_citation": "155/A(E)-BR/2006"
+        }
+      ]
+    },
+    "XXIII": {
+      "NR": [
+        {
+          "short_name": "BZÖ",
+          "code": "B",
+          "observed_nr_motion_count": 376
+        },
+        {
+          "short_name": "FPÖ",
+          "code": "F"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        }
+      ],
+      "BR": [
+        {
+          "short_name": "BZÖ",
+          "code": "B"
+        },
+        {
+          "short_name": "FPÖ",
+          "code": "F"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        },
+        {
+          "short_name": "OF",
+          "code": "A",
+          "observed_br_item_count": 65,
+          "sample_citation": "216/UEA-BR/2008"
+        }
+      ]
+    },
+    "XXIV": {
+      "NR": [
+        {
+          "short_name": "BZÖ",
+          "code": "B",
+          "observed_nr_motion_count": 1013,
+          "observed_sponsor_code": "B",
+          "sample_citation": "1102/UEA"
+        },
+        {
+          "short_name": "FPÖ",
+          "code": "F"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        },
+        {
+          "short_name": "STRONACH",
+          "code": "T",
+          "observed_nr_motion_count": 47,
+          "observed_sponsor_code": "T",
+          "sample_citation": "1095/UEA"
+        }
+      ],
+      "BR": [
+        {
+          "short_name": "BZÖ",
+          "code": "B",
+          "observed_sponsor_code": "B",
+          "sample_citation": "1102/UEA"
+        },
+        {
+          "short_name": "FPÖ",
+          "code": "F"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        },
+        {
+          "short_name": "STRONACH",
+          "code": "T",
+          "observed_sponsor_code": "T",
+          "sample_citation": "1095/UEA"
+        },
+        {
+          "short_name": "OF",
+          "code": "A",
+          "observed_br_item_count": 317,
+          "sample_citation": "173/A(E)-BR/2008"
+        }
+      ]
+    },
+    "XXV": {
+      "NR": [
+        {
+          "short_name": "FPÖ",
+          "code": "F"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "NEOS",
+          "code": "N"
+        },
+        {
+          "short_name": "NEOS-LIF",
+          "code": "N",
+          "observed_nr_motion_count": 52,
+          "observed_sponsor_code": "N",
+          "sample_citation": "53/UEA"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        },
+        {
+          "short_name": "STRONACH",
+          "code": "T",
+          "observed_nr_motion_count": 515,
+          "observed_sponsor_code": "T",
+          "sample_citation": "924/UEA"
+        }
+      ],
+      "BR": [
+        {
+          "short_name": "FPÖ",
+          "code": "F"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "NEOS",
+          "code": "N"
+        },
+        {
+          "short_name": "NEOS-LIF",
+          "code": "N",
+          "observed_sponsor_code": "N",
+          "sample_citation": "53/UEA"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        },
+        {
+          "short_name": "STRONACH",
+          "code": "T",
+          "observed_sponsor_code": "T",
+          "sample_citation": "924/UEA"
+        },
+        {
+          "short_name": "OF",
+          "code": "A",
+          "observed_br_item_count": 67,
+          "sample_citation": "1164/GO-BR/2016"
+        }
+      ]
+    },
+    "XXVI": {
+      "NR": [
+        {
+          "short_name": "FPÖ",
+          "code": "F"
+        },
+        {
+          "short_name": "JETZT",
+          "code": "J",
+          "observed_nr_motion_count": 170
+        },
+        {
+          "short_name": "NEOS",
+          "code": "N"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "PILZ",
+          "code": "P",
+          "observed_nr_motion_count": 171,
+          "observed_sponsor_code": "P",
+          "sample_citation": "106/UEA"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        }
+      ],
+      "BR": [
+        {
+          "short_name": "FPÖ",
+          "code": "F"
+        },
+        {
+          "short_name": "JETZT",
+          "code": "J"
+        },
+        {
+          "short_name": "NEOS",
+          "code": "N"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "PILZ",
+          "code": "P",
+          "observed_sponsor_code": "P",
+          "sample_citation": "106/UEA"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        },
+        {
+          "short_name": "OF",
+          "code": "A",
+          "observed_br_item_count": 316,
+          "sample_citation": "263/A(E)-BR/2019"
+        }
+      ]
+    },
+    "XXVII": {
+      "NR": [
+        {
+          "short_name": "FPÖ",
+          "code": "F"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "NEOS",
+          "code": "N"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        }
+      ],
+      "BR": [
+        {
+          "short_name": "FPÖ",
+          "code": "F"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "NEOS",
+          "code": "N"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        },
+        {
+          "short_name": "OF",
+          "code": "A",
+          "observed_br_item_count": 62,
+          "sample_citation": "292/A(E)-BR/2021"
+        }
+      ]
+    },
+    "XXVIII": {
+      "NR": [
+        {
+          "short_name": "FPÖ",
+          "code": "F"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "NEOS",
+          "code": "N"
+        },
+        {
+          "short_name": "OK",
+          "code": "A",
+          "observed_nr_motion_count": 0
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        }
+      ],
+      "BR": [
+        {
+          "short_name": "FPÖ",
+          "code": "F"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": "G"
+        },
+        {
+          "short_name": "NEOS",
+          "code": "N"
+        },
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "ÖVP",
+          "code": "V"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": "S"
+        },
+        {
+          "short_name": "OF",
+          "code": "A",
+          "observed_br_item_count": 89,
+          "sample_citation": "433/A(E)-BR/2025"
+        }
+      ]
+    }
+  },
+  "sources": [
+    "https://www.parlament.gv.at/Filter/api/filterform/form?fbez=FP_001",
+    "https://www.parlament.gv.at/Filter/api/filter/data/101?js=eval",
+    "https://www.parlament.gv.at/recherchieren/open-data/daten-und-lizenz/datensatz-schriftliche-anfragen-br/index.html",
+    "https://www.parlament.gv.at/gegenstand/BR/UEA-BR/816?json=TRUE"
+  ]
+}

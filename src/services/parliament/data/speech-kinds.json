@@ -1,0 +1,41 @@
+{
+  "entries": [
+    {
+      "code": "bg",
+      "label": null
+    },
+    {
+      "code": "c",
+      "label": "Contra"
+    },
+    {
+      "code": "p",
+      "label": "Pro"
+    },
+    {
+      "code": "rb",
+      "label": null
+    },
+    {
+      "code": "sr",
+      "label": null
+    },
+    {
+      "code": "tb",
+      "label": null
+    },
+    {
+      "code": "un",
+      "label": null
+    },
+    {
+      "code": "wm",
+      "label": null
+    }
+  ],
+  "sources": [
+    "https://www.parlament.gv.at/gegenstand/XXVIII/NRSITZ/44?json=TRUE",
+    "https://www.parlament.gv.at/gegenstand/BR/BRSITZ/982?json=TRUE",
+    "https://www.parlament.gv.at/gegenstand/XXVIII/I/203?json=TRUE"
+  ]
+}

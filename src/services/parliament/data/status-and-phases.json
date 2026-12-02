@@ -1,0 +1,76 @@
+{
+  "entries": {
+    "statuses": [
+      {
+        "code": 1,
+        "label": "Eingelangt"
+      },
+      {
+        "code": 2,
+        "label": "Zugewiesen"
+      },
+      {
+        "code": 3,
+        "label": "In Verhandlung"
+      },
+      {
+        "code": 4,
+        "label": "In Plenarberatung"
+      },
+      {
+        "code": 5,
+        "label": "Abgeschlossen"
+      }
+    ],
+    "legislative_phases": [
+      {
+        "code": "01",
+        "label": "Einlangen NR"
+      },
+      {
+        "code": "02",
+        "label": "Erste Lesung"
+      },
+      {
+        "code": "03",
+        "label": "Ausschussberatungen NR"
+      },
+      {
+        "code": "04",
+        "label": "Plenarberatungen NR"
+      },
+      {
+        "code": "05",
+        "label": "Einlangen BR"
+      },
+      {
+        "code": "06",
+        "label": "Ausschussberatungen BR"
+      },
+      {
+        "code": "07",
+        "label": "Plenarberatungen BR"
+      }
+    ],
+    "written_question_observations": [
+      {
+        "status": 3,
+        "phase": "03",
+        "citation": "7593/J",
+        "meaning": "pending in sample"
+      },
+      {
+        "status": 5,
+        "phase": "05",
+        "citation": "3000/J",
+        "meaning": "closed and answered in sample"
+      }
+    ]
+  },
+  "sources": [
+    "https://www.parlament.gv.at/recherchieren/open-data/daten-und-lizenz/regierungsvorlagen/index.html",
+    "https://www.parlament.gv.at/gegenstand/XXVIII/I/203?json=TRUE",
+    "https://www.parlament.gv.at/Filter/api/filter/data/101?js=eval",
+    "https://www.parlament.gv.at/gegenstand/XXVIII/J/3000?json=TRUE"
+  ]
+}

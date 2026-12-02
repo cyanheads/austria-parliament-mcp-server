@@ -1,0 +1,605 @@
+{
+  "entries": [
+    {
+      "chamber": "NR",
+      "vhg": "RV",
+      "label": "Regierungsvorlagen (Gesetze)",
+      "group_count": 8126,
+      "subtypes": [
+        {
+          "doktyp": "RV",
+          "label": "Regierungsvorlage: Bundes(verfassungs)gesetz",
+          "sample": {
+            "citation": "850 d.B.",
+            "citation_form": "number_space_suffix",
+            "citation_suffix": "d.B.",
+            "ityp": "I",
+            "path": "/gegenstand/XXVII/I/850",
+            "row_label": "Regierungsvorlage: Bundes(verfassungs)gesetz",
+            "vhg2": "RV",
+            "period": "XXVII"
+          },
+          "count": null
+        }
+      ]
+    },
+    {
+      "chamber": "NR",
+      "vhg": "ANTR",
+      "label": "Anträge",
+      "group_count": 29375,
+      "subtypes": [
+        {
+          "doktyp": "AAA",
+          "label": "Abänderungsantrag im Ausschuss",
+          "sample": {
+            "citation": "62/AAA",
+            "citation_form": "slash",
+            "citation_suffix": "AAA",
+            "ityp": "AAA",
+            "path": "/gegenstand/XXVIII/AAA/62",
+            "row_label": "Abänderungsantrag im Ausschuss",
+            "vhg2": "ANTR",
+            "period": "XXVIII"
+          },
+          "count": 62
+        },
+        {
+          "doktyp": "AA",
+          "label": "Abänderungsantrag im Plenum",
+          "sample": {
+            "citation": "AA-87",
+            "citation_form": "hyphen",
+            "citation_suffix": "AA",
+            "ityp": "AA",
+            "path": "/gegenstand/XXVIII/AA/87",
+            "row_label": "Abänderungsantrag im Plenum",
+            "vhg2": "AA",
+            "period": "XXVIII"
+          },
+          "count": 2550
+        },
+        {
+          "doktyp": "ARH1",
+          "label": "Antrag auf Gebarungsüberprüfung durch den Rechnungshof",
+          "sample": {
+            "citation": "722/A",
+            "citation_form": "slash",
+            "citation_suffix": "A",
+            "ityp": "A",
+            "path": "/gegenstand/XVIII/A/722",
+            "row_label": "Antrag auf Gebarungsüberprüfung durch den Rechnungshof",
+            "vhg2": "SELBST",
+            "period": "XVIII"
+          },
+          "count": 26
+        },
+        {
+          "doktyp": "AVB",
+          "label": "Antrag auf Volksbefragung",
+          "sample": {
+            "citation": "3529/A",
+            "citation_form": "slash",
+            "citation_suffix": "A",
+            "ityp": "A",
+            "path": "/gegenstand/XXVII/A/3529",
+            "row_label": "Antrag auf Volksbefragung",
+            "vhg2": "SELBST",
+            "period": "XXVII"
+          },
+          "count": 13
+        },
+        {
+          "doktyp": "BUA",
+          "label": "Bericht und Antrag",
+          "sample": {
+            "citation": "760 d.B.",
+            "citation_form": "number_space_suffix",
+            "citation_suffix": "d.B.",
+            "ityp": "I",
+            "path": "/gegenstand/XXVIII/I/760",
+            "row_label": "Bericht und Antrag",
+            "vhg2": "AUSSELBST",
+            "period": "XXVIII"
+          },
+          "count": 695
+        },
+        {
+          "doktyp": "EAA",
+          "label": "Entschließungsantrag im Ausschuss",
+          "sample": {
+            "citation": "23/EAA",
+            "citation_form": "slash",
+            "citation_suffix": "EAA",
+            "ityp": "EAA",
+            "path": "/gegenstand/XXVIII/EAA/23",
+            "row_label": "Entschließungsantrag im Ausschuss",
+            "vhg2": "ANTR",
+            "period": "XXVIII"
+          },
+          "count": 23
+        },
+        {
+          "doktyp": "GAA",
+          "label": "Gesetzesantrag im Ausschuss",
+          "sample": {
+            "citation": "19/GAA",
+            "citation_form": "slash",
+            "citation_suffix": "GAA",
+            "ityp": "GAA",
+            "path": "/gegenstand/XXVIII/GAA/19",
+            "row_label": "Gesetzesantrag im Ausschuss",
+            "vhg2": "ANTR",
+            "period": "XXVIII"
+          },
+          "count": 19
+        },
+        {
+          "doktyp": "UEAM",
+          "label": "Misstrauensantrag",
+          "sample": {
+            "citation": "230/UEA",
+            "citation_form": "slash",
+            "citation_suffix": "UEA",
+            "ityp": "UEA",
+            "path": "/gegenstand/XXVIII/UEA/230",
+            "row_label": "Misstrauensantrag",
+            "vhg2": "UEA",
+            "period": "XXVIII"
+          },
+          "count": 142
+        },
+        {
+          "doktyp": "A",
+          "label": "Selbständiger Antrag",
+          "sample": {
+            "citation": "1203/A",
+            "citation_form": "slash",
+            "citation_suffix": "A",
+            "ityp": "A",
+            "path": "/gegenstand/XXVIII/A/1203",
+            "row_label": "Selbständiger Antrag",
+            "vhg2": "SELBST",
+            "period": "XXVIII"
+          },
+          "count": 6345
+        },
+        {
+          "doktyp": "AMIN",
+          "label": "Selbständiger Antrag - Ministeranklage",
+          "sample": {
+            "citation": "271/A",
+            "citation_form": "slash",
+            "citation_suffix": "A",
+            "ityp": "A",
+            "path": "/gegenstand/XXVIII/A/271",
+            "row_label": "Selbständiger Antrag - Ministeranklage",
+            "vhg2": "SELBST",
+            "period": "XXVIII"
+          },
+          "count": 25
+        },
+        {
+          "doktyp": "AEA",
+          "label": "Selbständiger Ausschuss-Entschließungsantrag",
+          "sample": {
+            "citation": "27/AEA",
+            "citation_form": "slash",
+            "citation_suffix": "AEA",
+            "ityp": "AEA",
+            "path": "/gegenstand/XXVIII/AEA/27",
+            "row_label": "Selbständiger Ausschuss-Entschließungsantrag",
+            "vhg2": "AUSSELBST",
+            "period": "XXVIII"
+          },
+          "count": 555
+        },
+        {
+          "doktyp": "A(E)",
+          "label": "Selbständiger Entschließungsantrag",
+          "sample": {
+            "citation": "1200/A(E) und Zu 1200/A(E)",
+            "citation_form": "slash",
+            "citation_suffix": "A(E)",
+            "ityp": "A",
+            "path": "/gegenstand/XXVIII/A/1200",
+            "row_label": "Selbständiger Entschließungsantrag",
+            "vhg2": "SELBST",
+            "period": "XXVIII"
+          },
+          "count": 12040
+        },
+        {
+          "doktyp": "UEA",
+          "label": "Unselbständiger Entschließungsantrag",
+          "sample": {
+            "citation": "232/UEA",
+            "citation_form": "slash",
+            "citation_suffix": "UEA",
+            "ityp": "UEA",
+            "path": "/gegenstand/XXVIII/UEA/232",
+            "row_label": "Unselbständiger Entschließungsantrag",
+            "vhg2": "UEA",
+            "period": "XXVIII"
+          },
+          "count": 6010
+        },
+        {
+          "doktyp": "ARH2",
+          "label": "Verlangen auf Gebarungsüberprüfung durch den Rechnungshof",
+          "sample": {
+            "citation": "4017/A",
+            "citation_form": "slash",
+            "citation_suffix": "A",
+            "ityp": "A",
+            "path": "/gegenstand/XXVII/A/4017",
+            "row_label": "Verlangen auf Gebarungsüberprüfung durch den Rechnungshof",
+            "vhg2": "SELBST",
+            "period": "XXVII"
+          },
+          "count": 40
+        },
+        {
+          "doktyp": "URH2",
+          "label": "Verlangen auf Gebarungsüberprüfung durch den Ständigen UA des Rechnungshofausschusses",
+          "sample": {
+            "citation": "1/URH2",
+            "citation_form": "slash",
+            "citation_suffix": "URH2",
+            "ityp": "URH2",
+            "path": "/gegenstand/XXVIII/URH2/1",
+            "row_label": "Verlangen auf Gebarungsüberprüfung durch den Ständigen UA des Rechnungshofausschusses",
+            "vhg2": "SELBST",
+            "period": "XXVIII"
+          },
+          "count": 19
+        },
+        {
+          "doktyp": "ZA",
+          "label": "Zusatzantrag",
+          "sample": {
+            "citation": "ZA-1",
+            "citation_form": "hyphen",
+            "citation_suffix": "ZA",
+            "ityp": "ZA",
+            "path": "/gegenstand/XIX/ZA/1",
+            "row_label": "Zusatzantrag",
+            "vhg2": "ZA",
+            "period": "XIX"
+          },
+          "count": 35
+        }
+      ]
+    },
+    {
+      "chamber": "NR",
+      "vhg": "AUB",
+      "label": "Ausschussberichte",
+      "group_count": 19214,
+      "subtypes": [
+        {
+          "doktyp": "AUB",
+          "label": "Ausschussbericht",
+          "sample": {
+            "citation": "429 d.B.",
+            "citation_form": "number_space_suffix",
+            "citation_suffix": "d.B.",
+            "ityp": "I",
+            "path": "/gegenstand/XXVIII/I/429",
+            "row_label": "Ausschussbericht",
+            "vhg2": "AUB",
+            "period": "XXVIII"
+          },
+          "count": null
+        }
+      ]
+    },
+    {
+      "chamber": "NR",
+      "vhg": "BNR",
+      "label": "Beschlüsse",
+      "group_count": 4820,
+      "subtypes": [
+        {
+          "doktyp": "BNR",
+          "label": "Beschluss",
+          "sample": {
+            "citation": "234/BNR",
+            "citation_form": "slash",
+            "citation_suffix": "BNR",
+            "ityp": "BNR",
+            "path": "/gegenstand/XXVIII/BNR/234",
+            "row_label": "Beschluss des Nationalrates",
+            "vhg2": "BNR",
+            "period": "XXVIII"
+          },
+          "count": 3944
+        },
+        {
+          "doktyp": "BSESM",
+          "label": "Beschluss - ESM",
+          "sample": {
+            "citation": "2/BSESM",
+            "citation_form": "slash",
+            "citation_suffix": "BSESM",
+            "ityp": "BSESM",
+            "path": "/gegenstand/XXIV/BSESM/2",
+            "row_label": "Beschluss ESM",
+            "vhg2": "BNR",
+            "period": "XXIV"
+          },
+          "count": 4
+        },
+        {
+          "doktyp": "BSE",
+          "label": "Beschluss - EU",
+          "sample": {
+            "citation": "1/BSE",
+            "citation_form": "slash",
+            "citation_suffix": "BSE",
+            "ityp": "BSE",
+            "path": "/gegenstand/XXIV/BSE/1",
+            "row_label": "Beschluss des Nationalrates - EU",
+            "vhg2": "BNR",
+            "period": "XXIV"
+          },
+          "count": 4
+        },
+        {
+          "doktyp": "BS",
+          "label": "Sonstiger Beschluss",
+          "sample": {
+            "citation": "338/BS",
+            "citation_form": "slash",
+            "citation_suffix": "BS",
+            "ityp": "BS",
+            "path": "/gegenstand/XXVII/BS/338",
+            "row_label": "Sonstiger Beschluss",
+            "vhg2": "BNR",
+            "period": "XXVII"
+          },
+          "count": 846
+        },
+        {
+          "doktyp": "BSI",
+          "label": "Beschluss Immunität",
+          "sample": {
+            "citation": "65/BS",
+            "citation_form": "slash",
+            "citation_suffix": "BS",
+            "ityp": "BS",
+            "path": "/gegenstand/XXVIII/BS/65",
+            "row_label": "Beschluss Immunität",
+            "vhg2": "BNR",
+            "period": "XXVIII"
+          },
+          "count": null
+        },
+        {
+          "doktyp": "BSW",
+          "label": "Beschluss Wahlen",
+          "sample": {
+            "citation": "43/BS",
+            "citation_form": "slash",
+            "citation_suffix": "BS",
+            "ityp": "BS",
+            "path": "/gegenstand/XXVIII/BS/43",
+            "row_label": "Beschluss Wahlen",
+            "vhg2": "BNR",
+            "period": "XXVIII"
+          },
+          "count": null
+        }
+      ]
+    },
+    {
+      "chamber": "NR",
+      "vhg": "PET",
+      "label": "Petitionen",
+      "group_count": 857,
+      "subtypes": [
+        {
+          "doktyp": "PET",
+          "label": "Petition im Nationalrat",
+          "sample": {
+            "citation": "97/PET",
+            "citation_form": "slash",
+            "citation_suffix": "PET",
+            "ityp": "PET",
+            "path": "/gegenstand/XXVII/PET/97",
+            "row_label": "Petition im Nationalrat",
+            "vhg2": "PET",
+            "period": "XXVII"
+          },
+          "count": null
+        }
+      ]
+    },
+    {
+      "chamber": "NR",
+      "vhg": "J_JPR_M",
+      "label": "Anfragen",
+      "group_count": 115729,
+      "subtypes": [
+        {
+          "doktyp": "J",
+          "label": "Schriftliche Anfrage an Bundesregierung/Rechnungshofpräsident:in",
+          "sample": {
+            "citation": "7611/J",
+            "citation_form": "slash",
+            "citation_suffix": "J",
+            "ityp": "J",
+            "path": "/gegenstand/XXVIII/J/7611",
+            "row_label": "Schriftliche Anfrage",
+            "vhg2": "JMIN",
+            "period": "XXVIII"
+          },
+          "count": 112622
+        },
+        {
+          "doktyp": "JPR",
+          "label": "Schriftliche Anfrage an Präsidentin/Präsident/Ausschussvorsitzende",
+          "sample": {
+            "citation": "26/JPR",
+            "citation_form": "slash",
+            "citation_suffix": "JPR",
+            "ityp": "JPR",
+            "path": "/gegenstand/XXVIII/JPR/26",
+            "row_label": "Schriftliche Anfrage an Präsidentin/Präsident/Ausschussvorsitzende",
+            "vhg2": "JPRPR",
+            "period": "XXVIII"
+          },
+          "count": 616
+        }
+      ]
+    },
+    {
+      "chamber": "BR",
+      "vhg": "ANTR-BR",
+      "label": "Anträge",
+      "group_count": 1260,
+      "subtypes": [
+        {
+          "doktyp": "AA-BR",
+          "label": "Abänderungsantrag im Plenum-BR",
+          "sample": {
+            "citation": "AA-BR-3/2017",
+            "citation_form": "hyphen_year",
+            "citation_suffix": "AA-BR",
+            "ityp": "AA-BR",
+            "path": "/gegenstand/BR/AA-BR/3",
+            "row_label": "Abänderungsantrag im Plenum-BR",
+            "vhg2": "AA-BR",
+            "period": "XXV"
+          },
+          "count": 3
+        },
+        {
+          "doktyp": "A-BR",
+          "label": "Antrag",
+          "sample": {
+            "citation": "437/A-BR/2026",
+            "citation_form": "slash_year",
+            "citation_suffix": "A-BR",
+            "ityp": "A-BR",
+            "path": "/gegenstand/BR/A-BR/437",
+            "row_label": "Antrag - BR",
+            "vhg2": "SELBST-BR",
+            "period": "XXVIII"
+          },
+          "count": 147
+        },
+        {
+          "doktyp": "AEA-BR",
+          "label": "Selbständiger Ausschuss-Entschließungsantrag",
+          "sample": {
+            "citation": "5/AEA-BR/2015",
+            "citation_form": "slash_year",
+            "citation_suffix": "AEA-BR",
+            "ityp": "AEA-BR",
+            "path": "/gegenstand/BR/AEA-BR/5",
+            "row_label": "Selbständiger Ausschuss-Entschließungsantrag - BR",
+            "vhg2": "AEA-BR",
+            "period": "XXV"
+          },
+          "count": 6
+        },
+        {
+          "doktyp": "A(E)-BR",
+          "label": "Selbständiger Entschließungsantrag",
+          "sample": {
+            "citation": "438/A(E)-BR/2026",
+            "citation_form": "slash_year",
+            "citation_suffix": "A(E)-BR",
+            "ityp": "A-BR",
+            "path": "/gegenstand/BR/A-BR/438",
+            "row_label": "Selbständiger Entschließungsantrag - BR",
+            "vhg2": "SELBST-BR",
+            "period": "XXVIII"
+          },
+          "count": 291
+        },
+        {
+          "doktyp": "UEA-BR",
+          "label": "Unselbständiger Entschließungsantrag",
+          "sample": {
+            "citation": "818/UEA-BR/2026",
+            "citation_form": "slash_year",
+            "citation_suffix": "UEA-BR",
+            "ityp": "UEA-BR",
+            "path": "/gegenstand/BR/UEA-BR/818",
+            "row_label": "Unselbständiger Entschließungsantrag - BR",
+            "vhg2": "UEA-BR",
+            "period": "XXVIII"
+          },
+          "count": 813
+        }
+      ]
+    },
+    {
+      "chamber": "BR",
+      "vhg": "AUB-BR",
+      "label": "Ausschussberichte",
+      "group_count": 10301,
+      "subtypes": [
+        {
+          "doktyp": "AUB-BR",
+          "label": "Ausschussbericht - BR",
+          "sample": {
+            "citation": "11130/BR d.B.",
+            "citation_form": "slash",
+            "citation_suffix": "BR d.B.",
+            "ityp": "I-BR",
+            "path": "/gegenstand/BR/I-BR/11130",
+            "row_label": "Ausschussbericht - BR",
+            "vhg2": "AUB-BR",
+            "period": "XXVII"
+          },
+          "count": null
+        }
+      ]
+    },
+    {
+      "chamber": "BR",
+      "vhg": "J_JPR_M-BR",
+      "label": "Anfragen",
+      "group_count": 4791,
+      "subtypes": [
+        {
+          "doktyp": "J-BR",
+          "label": "Schriftliche Anfrage",
+          "sample": {
+            "citation": "4422/J-BR/2026",
+            "citation_form": "slash_year",
+            "citation_suffix": "J-BR",
+            "ityp": "J-BR",
+            "path": "/gegenstand/BR/J-BR/4422",
+            "row_label": "Schriftliche Anfrage - BR",
+            "vhg2": "JMIN-BR",
+            "period": "XXVIII"
+          },
+          "count": 3316
+        },
+        {
+          "doktyp": "JPR-BR",
+          "label": "Schriftliche Anfrage an Präsidentin/Präsident/Ausschussvorsitzende",
+          "sample": {
+            "citation": "4233/JPR-BR/2024",
+            "citation_form": "slash_year",
+            "citation_suffix": "JPR-BR",
+            "ityp": "J-BR",
+            "path": "/gegenstand/BR/J-BR/4233",
+            "row_label": "Schriftliche Anfrage an Präsidentin/Präsident/Ausschussvorsitzende - BR",
+            "vhg2": "JPRPR-BR",
+            "period": "XXVII"
+          },
+          "count": 10
+        }
+      ]
+    }
+  ],
+  "sources": [
+    "https://www.parlament.gv.at/Filter/api/filterform/form?fbez=FP_001",
+    "https://www.parlament.gv.at/Filter/api/filter/data/101?js=eval"
+  ]
+}

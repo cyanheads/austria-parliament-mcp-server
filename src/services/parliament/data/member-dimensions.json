@@ -1,0 +1,1011 @@
+{
+  "entries": {
+    "ATTR_JSON.mandate_detail.gremium_name": [
+      {
+        "label": "Nationalrat",
+        "value": "Nationalrat",
+        "sort": "1990-11-05T00:00:00"
+      },
+      {
+        "label": "Bundesrat",
+        "value": "Bundesrat",
+        "sort": "1920-12-01T00:00:00"
+      },
+      {
+        "label": "Konstituierende Nationalversammlung",
+        "value": "Konstituierende Nationalversammlung",
+        "sort": "1919-03-04T00:00:00"
+      },
+      {
+        "label": "Provisorische Nationalversammlung",
+        "value": "Provisorische Nationalversammlung",
+        "sort": "1918-10-21T00:00:00"
+      }
+    ],
+    "ATTR_JSON.mandate_detail.fraktion": [
+      {
+        "label": "Abgeordnetenverband des Landbundes für Österreich",
+        "value": "Abgeordnetenverband des Landbundes für Österreich",
+        "sort": "Abgeordnetenverband des Landbundes für Österreich"
+      },
+      {
+        "label": "Bundesratsfraktion der Großdeutschen Volkspartei",
+        "value": "Bundesratsfraktion der Großdeutschen Volkspartei",
+        "sort": "Bundesratsfraktion der Großdeutschen Volkspartei"
+      },
+      {
+        "label": "Bundesratsfraktion der Grünen",
+        "value": "Bundesratsfraktion der Grünen",
+        "sort": "Bundesratsfraktion der Grünen"
+      },
+      {
+        "label": "Bundesratsfraktion der Grünen; Grüne Fraktion im Bundesrat",
+        "value": "Bundesratsfraktion der Grünen; Grüne Fraktion im Bundesrat",
+        "sort": "Bundesratsfraktion der Grünen; Grüne Fraktion im Bundesrat"
+      },
+      {
+        "label": "Bundesratsfraktion der ÖVP",
+        "value": "Bundesratsfraktion der ÖVP",
+        "sort": "Bundesratsfraktion der ÖVP"
+      },
+      {
+        "label": "Bundesratsfraktion der SPÖ",
+        "value": "Bundesratsfraktion der SPÖ",
+        "sort": "Bundesratsfraktion der SPÖ"
+      },
+      {
+        "label": "Bundesratsfraktion der WdU",
+        "value": "Bundesratsfraktion der WdU",
+        "sort": "Bundesratsfraktion der WdU"
+      },
+      {
+        "label": "Christlichsoziale Fraktion im Bundesrate",
+        "value": "Christlichsoziale Fraktion im Bundesrate",
+        "sort": "Christlichsoziale Fraktion im Bundesrate"
+      },
+      {
+        "label": "Christlichsoziale Vereinigung deutscher Abgeordneter",
+        "value": "Christlichsoziale Vereinigung deutscher Abgeordneter",
+        "sort": "Christlichsoziale Vereinigung deutscher Abgeordneter"
+      },
+      {
+        "label": "Christlichsoziale Vereinigung deutscher Abgeordneter im österreichischen Parlamente",
+        "value": "Christlichsoziale Vereinigung deutscher Abgeordneter im österreichischen Parlamente",
+        "sort": "Christlichsoziale Vereinigung deutscher Abgeordneter im österreichischen Parlamente"
+      },
+      {
+        "label": "Der Grüne Klub",
+        "value": "Der Grüne Klub",
+        "sort": "Der Grüne Klub"
+      },
+      {
+        "label": "Der Grüne Klub - Klub der Grün-Alternativen Abgeordneten",
+        "value": "Der Grüne Klub - Klub der Grün-Alternativen Abgeordneten",
+        "sort": "Der Grüne Klub - Klub der Grün-Alternativen Abgeordneten"
+      },
+      {
+        "label": "Der Grüne Klub im Parlament - Klub der Grünen Abgeordneten zum Nationalrat, Bundesrat und Europäischen Parlament",
+        "value": "Der Grüne Klub im Parlament - Klub der Grünen Abgeordneten zum Nationalrat, Bundesrat und Europäischen Parlament",
+        "sort": "Der Grüne Klub im Parlament - Klub der Grünen Abgeordneten zum Nationalrat, Bundesrat und Europäischen Parlament"
+      },
+      {
+        "label": "Die Sozialdemokratische Parlamentsfraktion - Klub der sozialdemokratischen Abgeordneten zum Nationalrat, Bundesrat und Europäischen Parlament",
+        "value": "Die Sozialdemokratische Parlamentsfraktion - Klub der sozialdemokratischen Abgeordneten zum Nationalrat, Bundesrat und Europäischen Parlament",
+        "sort": "Die Sozialdemokratische Parlamentsfraktion - Klub der sozialdemokratischen Abgeordneten zum Nationalrat, Bundesrat und Europäischen Parlament"
+      },
+      {
+        "label": "Fraktion der Freiheitlichen Bundesräte",
+        "value": "Fraktion der Freiheitlichen Bundesräte",
+        "sort": "Fraktion der Freiheitlichen Bundesräte"
+      },
+      {
+        "label": "Fraktion der Sozialdemokratischen Bundesratsmitglieder",
+        "value": "Fraktion der Sozialdemokratischen Bundesratsmitglieder",
+        "sort": "Fraktion der Sozialdemokratischen Bundesratsmitglieder"
+      },
+      {
+        "label": "Freiheitliche Bundesratsfraktion",
+        "value": "Freiheitliche Bundesratsfraktion",
+        "sort": "Freiheitliche Bundesratsfraktion"
+      },
+      {
+        "label": "Freiheitlicher Parlamentsklub",
+        "value": "Freiheitlicher Parlamentsklub",
+        "sort": "Freiheitlicher Parlamentsklub"
+      },
+      {
+        "label": "Freiheitlicher Parlamentsklub - BZÖ",
+        "value": "Freiheitlicher Parlamentsklub - BZÖ",
+        "sort": "Freiheitlicher Parlamentsklub - BZÖ"
+      },
+      {
+        "label": "Großdeutsche Vereinigung",
+        "value": "Großdeutsche Vereinigung",
+        "sort": "Großdeutsche Vereinigung"
+      },
+      {
+        "label": "Großdeutsche Volkspartei",
+        "value": "Großdeutsche Volkspartei",
+        "sort": "Großdeutsche Volkspartei"
+      },
+      {
+        "label": "Grüne Fraktion im Bundesrat",
+        "value": "Grüne Fraktion im Bundesrat",
+        "sort": "Grüne Fraktion im Bundesrat"
+      },
+      {
+        "label": "Klub der Freiheitlichen",
+        "value": "Klub der Freiheitlichen",
+        "sort": "Klub der Freiheitlichen"
+      },
+      {
+        "label": "Klub der Freiheitlichen Partei Österreichs",
+        "value": "Klub der Freiheitlichen Partei Österreichs",
+        "sort": "Klub der Freiheitlichen Partei Österreichs"
+      },
+      {
+        "label": "Klub der Kommunisten und Linkssozialisten",
+        "value": "Klub der Kommunisten und Linkssozialisten",
+        "sort": "Klub der Kommunisten und Linkssozialisten"
+      },
+      {
+        "label": "Klub der Österreichischen Volksopposition",
+        "value": "Klub der Österreichischen Volksopposition",
+        "sort": "Klub der Österreichischen Volksopposition"
+      },
+      {
+        "label": "Klub der Österreichischen Volkspartei",
+        "value": "Klub der Österreichischen Volkspartei",
+        "sort": "Klub der Österreichischen Volkspartei"
+      },
+      {
+        "label": "Klub der Österreichischen Volkspartei; Parlamentsklub der Österreichischen Volkspartei",
+        "value": "Klub der Österreichischen Volkspartei; Parlamentsklub der Österreichischen Volkspartei",
+        "sort": "Klub der Österreichischen Volkspartei; Parlamentsklub der Österreichischen Volkspartei"
+      },
+      {
+        "label": "Klub der Sozialistischen Abgeordneten und Bundesräte",
+        "value": "Klub der Sozialistischen Abgeordneten und Bundesräte",
+        "sort": "Klub der Sozialistischen Abgeordneten und Bundesräte"
+      },
+      {
+        "label": "Klub der Sozialistischen Abgeordneten und Bundesräte; Sozialdemokratische Parlamentsfraktion - Klub der sozialdemokratischen Abgeordneten und Bundesräte",
+        "value": "Klub der Sozialistischen Abgeordneten und Bundesräte; Sozialdemokratische Parlamentsfraktion - Klub der sozialdemokratischen Abgeordneten und Bundesräte",
+        "sort": "Klub der Sozialistischen Abgeordneten und Bundesräte; Sozialdemokratische Parlamentsfraktion - Klub der sozialdemokratischen Abgeordneten und Bundesräte"
+      },
+      {
+        "label": "Klub der Sozialistischen Partei Österreichs",
+        "value": "Klub der Sozialistischen Partei Österreichs",
+        "sort": "Klub der Sozialistischen Partei Österreichs"
+      },
+      {
+        "label": "Klub der Sozialistischen Partei Österreichs; Klub der Sozialistischen Abgeordneten und Bundesräte",
+        "value": "Klub der Sozialistischen Partei Österreichs; Klub der Sozialistischen Abgeordneten und Bundesräte",
+        "sort": "Klub der Sozialistischen Partei Österreichs; Klub der Sozialistischen Abgeordneten und Bundesräte"
+      },
+      {
+        "label": "Klub der Unabhängigen",
+        "value": "Klub der Unabhängigen",
+        "sort": "Klub der Unabhängigen"
+      },
+      {
+        "label": "Klub der Unabhängigen; Klub der Wahlpartei der Unabhängigen",
+        "value": "Klub der Unabhängigen; Klub der Wahlpartei der Unabhängigen",
+        "sort": "Klub der Unabhängigen; Klub der Wahlpartei der Unabhängigen"
+      },
+      {
+        "label": "Klub der Wahlpartei der Unabhängigen",
+        "value": "Klub der Wahlpartei der Unabhängigen",
+        "sort": "Klub der Wahlpartei der Unabhängigen"
+      },
+      {
+        "label": "Klub des Linksblocks (Kommunisten und Linkssozialisten)",
+        "value": "Klub des Linksblocks (Kommunisten und Linkssozialisten)",
+        "sort": "Klub des Linksblocks (Kommunisten und Linkssozialisten)"
+      },
+      {
+        "label": "Klub Liberales Forum",
+        "value": "Klub Liberales Forum",
+        "sort": "Klub Liberales Forum"
+      },
+      {
+        "label": "Klub von NEOS",
+        "value": "Klub von NEOS",
+        "sort": "Klub von NEOS"
+      },
+      {
+        "label": "Klub von NEOS und LIF",
+        "value": "Klub von NEOS und LIF",
+        "sort": "Klub von NEOS und LIF"
+      },
+      {
+        "label": "Klub von NEOS; NEOS Parlamentsklub",
+        "value": "Klub von NEOS; NEOS Parlamentsklub",
+        "sort": "Klub von NEOS; NEOS Parlamentsklub"
+      },
+      {
+        "label": "Liste Pilz",
+        "value": "Liste Pilz",
+        "sort": "Liste Pilz"
+      },
+      {
+        "label": "Nationalsozialistische Deutsche Arbeiterpartei",
+        "value": "Nationalsozialistische Deutsche Arbeiterpartei",
+        "sort": "Nationalsozialistische Deutsche Arbeiterpartei"
+      },
+      {
+        "label": "NEOS Parlamentsklub",
+        "value": "NEOS Parlamentsklub",
+        "sort": "NEOS Parlamentsklub"
+      },
+      {
+        "label": "ohne Fraktionszugehörigkeit",
+        "value": "ohne Fraktionszugehörigkeit",
+        "sort": "ohne Fraktionszugehörigkeit"
+      },
+      {
+        "label": "ohne Klubzugehörigkeit",
+        "value": "ohne Klubzugehörigkeit",
+        "sort": "ohne Klubzugehörigkeit"
+      },
+      {
+        "label": "Parlamentarischer Klub des Heimatblocks",
+        "value": "Parlamentarischer Klub des Heimatblocks",
+        "sort": "Parlamentarischer Klub des Heimatblocks"
+      },
+      {
+        "label": "Parlamentsklub der Kommunistischen Partei Österreichs",
+        "value": "Parlamentsklub der Kommunistischen Partei Österreichs",
+        "sort": "Parlamentsklub der Kommunistischen Partei Österreichs"
+      },
+      {
+        "label": "Parlamentsklub der Österreichischen Volkspartei",
+        "value": "Parlamentsklub der Österreichischen Volkspartei",
+        "sort": "Parlamentsklub der Österreichischen Volkspartei"
+      },
+      {
+        "label": "Parlamentsklub der Österreichischen Volkspartei; Klub der Österreichischen Volkspartei",
+        "value": "Parlamentsklub der Österreichischen Volkspartei; Klub der Österreichischen Volkspartei",
+        "sort": "Parlamentsklub der Österreichischen Volkspartei; Klub der Österreichischen Volkspartei"
+      },
+      {
+        "label": "Parlamentsklub der Sozialistischen Partei Österreichs",
+        "value": "Parlamentsklub der Sozialistischen Partei Österreichs",
+        "sort": "Parlamentsklub der Sozialistischen Partei Österreichs"
+      },
+      {
+        "label": "Parlamentsklub der Sozialistischen Partei Österreichs; Klub der Sozialistischen Partei Österreichs",
+        "value": "Parlamentsklub der Sozialistischen Partei Österreichs; Klub der Sozialistischen Partei Österreichs",
+        "sort": "Parlamentsklub der Sozialistischen Partei Österreichs; Klub der Sozialistischen Partei Österreichs"
+      },
+      {
+        "label": "Parlamentsklub des BZÖ",
+        "value": "Parlamentsklub des BZÖ",
+        "sort": "Parlamentsklub des BZÖ"
+      },
+      {
+        "label": "Parlamentsklub des Liberalen Forums",
+        "value": "Parlamentsklub des Liberalen Forums",
+        "sort": "Parlamentsklub des Liberalen Forums"
+      },
+      {
+        "label": "Parlamentsklub JETZT",
+        "value": "Parlamentsklub JETZT",
+        "sort": "Parlamentsklub JETZT"
+      },
+      {
+        "label": "Parlamentsklub Liberales Forum",
+        "value": "Parlamentsklub Liberales Forum",
+        "sort": "Parlamentsklub Liberales Forum"
+      },
+      {
+        "label": "Parlamentsklub Team Stronach",
+        "value": "Parlamentsklub Team Stronach",
+        "sort": "Parlamentsklub Team Stronach"
+      },
+      {
+        "label": "Sozialdemokratische Parlamentsfraktion - Klub der sozialdemokratischen Abgeordneten und Bundesräte",
+        "value": "Sozialdemokratische Parlamentsfraktion - Klub der sozialdemokratischen Abgeordneten und Bundesräte",
+        "sort": "Sozialdemokratische Parlamentsfraktion - Klub der sozialdemokratischen Abgeordneten und Bundesräte"
+      },
+      {
+        "label": "Sozialdemokratische Vereinigung",
+        "value": "Sozialdemokratische Vereinigung",
+        "sort": "Sozialdemokratische Vereinigung"
+      },
+      {
+        "label": "Verband der Abgeordneten der Großdeutschen Volkspartei",
+        "value": "Verband der Abgeordneten der Großdeutschen Volkspartei",
+        "sort": "Verband der Abgeordneten der Großdeutschen Volkspartei"
+      },
+      {
+        "label": "Verband der Abgeordneten des Nationalen Wirtschaftsblocks",
+        "value": "Verband der Abgeordneten des Nationalen Wirtschaftsblocks",
+        "sort": "Verband der Abgeordneten des Nationalen Wirtschaftsblocks"
+      },
+      {
+        "label": "Verband der deutschnationalen Parteien und weitere deutschnationale Klubs",
+        "value": "Verband der deutschnationalen Parteien und weitere deutschnationale Klubs",
+        "sort": "Verband der deutschnationalen Parteien und weitere deutschnationale Klubs"
+      },
+      {
+        "label": "Verband der Sozialdemokratischen Abgeordneten zum Nationalrat",
+        "value": "Verband der Sozialdemokratischen Abgeordneten zum Nationalrat",
+        "sort": "Verband der Sozialdemokratischen Abgeordneten zum Nationalrat"
+      },
+      {
+        "label": "Verband der Sozialdemokratischen Abgeordneten zum Nationalrat Deutschösterreichs",
+        "value": "Verband der Sozialdemokratischen Abgeordneten zum Nationalrat Deutschösterreichs",
+        "sort": "Verband der Sozialdemokratischen Abgeordneten zum Nationalrat Deutschösterreichs"
+      }
+    ],
+    "ATTR_JSON.mandate_detail.wahlpartei_full_txt": [
+      {
+        "label": "Bauernpartei (BP)",
+        "value": "Bauernpartei (BP)",
+        "sort": "Bauernpartei"
+      },
+      {
+        "label": "Bündnis Zukunft Österreich (BZÖ)",
+        "value": "Bündnis Zukunft Österreich (BZÖ)",
+        "sort": "Bündnis Zukunft Oesterreich"
+      },
+      {
+        "label": "Bürgerlich-demokratische Partei (BDP)",
+        "value": "Bürgerlich-demokratische Partei (BDP)",
+        "sort": "Bürgerlich-demokratische Partei"
+      },
+      {
+        "label": "Bürgerliche Arbeitspartei (BAP)",
+        "value": "Bürgerliche Arbeitspartei (BAP)",
+        "sort": "Bürgerliche Arbeitspartei"
+      },
+      {
+        "label": "Christlichsoziale Partei (CSP)",
+        "value": "Christlichsoziale Partei (CSP)",
+        "sort": "Christlichsoziale Partei"
+      },
+      {
+        "label": "Deutschnationale Parteien (DnP)",
+        "value": "Deutschnationale Parteien (DnP)",
+        "sort": "Deutschnationale Parteien"
+      },
+      {
+        "label": "Die Freiheitlichen in Kärnten - BZÖ (BZÖK)",
+        "value": "Die Freiheitlichen in Kärnten - BZÖ (BZÖK)",
+        "sort": "Die Freiheitlichen in Kärnten - BZOe"
+      },
+      {
+        "label": "Die Freiheitlichen in Kärnten - Liste Gerhard Dörfler (FPK)",
+        "value": "Die Freiheitlichen in Kärnten - Liste Gerhard Dörfler (FPK)",
+        "sort": "Die Freiheitlichen in Kärnten - Liste Gerhard Dörfler"
+      },
+      {
+        "label": "Die Grünen (Grüne)",
+        "value": "Die Grünen (Grüne)",
+        "sort": "Die Grünen"
+      },
+      {
+        "label": "Freiheitliche Partei Österreichs (FPÖ)",
+        "value": "Freiheitliche Partei Österreichs (FPÖ)",
+        "sort": "Freiheitliche Partei Oesterreichs"
+      },
+      {
+        "label": "Großdeutsche Vereinigung (GdP)",
+        "value": "Großdeutsche Vereinigung (GdP)",
+        "sort": "Großdeutsche Vereinigung"
+      },
+      {
+        "label": "Großdeutsche Volkspartei (GdP)",
+        "value": "Großdeutsche Volkspartei (GdP)",
+        "sort": "Großdeutsche Volkspartei"
+      },
+      {
+        "label": "Heimatblock (HB)",
+        "value": "Heimatblock (HB)",
+        "sort": "Heimatblock"
+      },
+      {
+        "label": "Jüdisch-Nationale Partei (JNP)",
+        "value": "Jüdisch-Nationale Partei (JNP)",
+        "sort": "Jüdisch-Nationale Partei"
+      },
+      {
+        "label": "Kommunisten und Linkssozialisten (KuL)",
+        "value": "Kommunisten und Linkssozialisten (KuL)",
+        "sort": "Kommunisten und Linkssozialisten"
+      },
+      {
+        "label": "Kommunistische Partei Österreichs (KPÖ)",
+        "value": "Kommunistische Partei Österreichs (KPÖ)",
+        "sort": "Kommunistische Partei Oesterreichs"
+      },
+      {
+        "label": "Landbund (LBd)",
+        "value": "Landbund (LBd)",
+        "sort": "Landbund"
+      },
+      {
+        "label": "Liberales Forum (L)",
+        "value": "Liberales Forum (L)",
+        "sort": "Liberales Forum"
+      },
+      {
+        "label": "Linksblock (LB)",
+        "value": "Linksblock (LB)",
+        "sort": "Linksblock"
+      },
+      {
+        "label": "Liste Fritz Dinkhauser - FRITZ (FRITZ)",
+        "value": "Liste Fritz Dinkhauser - FRITZ (FRITZ)",
+        "sort": "Liste Fritz Dinkhauser - FRITZ"
+      },
+      {
+        "label": "Liste Peter Pilz (PILZ)",
+        "value": "Liste Peter Pilz (PILZ)",
+        "sort": "Liste Peter Pilz"
+      },
+      {
+        "label": "Nationaler Wirtschaftsblock (NWB)",
+        "value": "Nationaler Wirtschaftsblock (NWB)",
+        "sort": "Nationaler Wirtschaftsblock"
+      },
+      {
+        "label": "Nationalsozialistische Deutsche Arbeiterpartei (NSDAP)",
+        "value": "Nationalsozialistische Deutsche Arbeiterpartei (NSDAP)",
+        "sort": "Nationalsozialistische Deutsche Arbeiterpartei"
+      },
+      {
+        "label": "NEOS - Das neue Österreich und Liberales Forum (NEOS)",
+        "value": "NEOS - Das neue Österreich und Liberales Forum (NEOS)",
+        "sort": "NEOS - Das neue Oesterreich und Liberales Forum"
+      },
+      {
+        "label": "Österreichische Volkspartei (ÖVP)",
+        "value": "Österreichische Volkspartei (ÖVP)",
+        "sort": "Oesterreichische Volkspartei"
+      },
+      {
+        "label": "ohne Parteizugehörigkeit (OP)",
+        "value": "ohne Parteizugehörigkeit (OP)",
+        "sort": "ohne Parteizugehörigkeit"
+      },
+      {
+        "label": "Sozialdemokratische Arbeiterpartei Deutschösterreichs (SdP)",
+        "value": "Sozialdemokratische Arbeiterpartei Deutschösterreichs (SdP)",
+        "sort": "Sozialdemokratische Arbeiterpartei Deutschösterreichs"
+      },
+      {
+        "label": "Sozialdemokratische Partei Österreichs (SPÖ)",
+        "value": "Sozialdemokratische Partei Österreichs (SPÖ)",
+        "sort": "Sozialdemokratische Partei Oesterreichs"
+      },
+      {
+        "label": "Sozialistische Partei Österreichs (SPÖ)",
+        "value": "Sozialistische Partei Österreichs (SPÖ)",
+        "sort": "Sozialistische Partei Oesterreichs"
+      },
+      {
+        "label": "Team Frank Stronach - Frank (STRONA)",
+        "value": "Team Frank Stronach - Frank (STRONA)",
+        "sort": "Team Frank Stronach - Frank"
+      },
+      {
+        "label": "Tschechische Partei (TS)",
+        "value": "Tschechische Partei (TS)",
+        "sort": "Tschechische Partei"
+      },
+      {
+        "label": "Volksopposition (VO)",
+        "value": "Volksopposition (VO)",
+        "sort": "Volksopposition"
+      },
+      {
+        "label": "Wahlpartei der Unabhängigen (WdU)",
+        "value": "Wahlpartei der Unabhängigen (WdU)",
+        "sort": "Wahlpartei der Unabhängigen"
+      }
+    ],
+    "ATTR_JSON.mandate_detail.wahlkreis_bundesland": [
+      {
+        "label": "Bundeswahlvorschlag",
+        "value": "Bundeswahlvorschlag",
+        "sort": "Bundeswahlvorschlag"
+      },
+      {
+        "label": "Burgenland",
+        "value": "Burgenland",
+        "sort": "Burgenland"
+      },
+      {
+        "label": "Kärnten",
+        "value": "Kärnten",
+        "sort": "Kärnten"
+      },
+      {
+        "label": "Niederösterreich",
+        "value": "Niederösterreich",
+        "sort": "Niederösterreich"
+      },
+      {
+        "label": "Oberösterreich",
+        "value": "Oberösterreich",
+        "sort": "Oberösterreich"
+      },
+      {
+        "label": "Salzburg",
+        "value": "Salzburg",
+        "sort": "Salzburg"
+      },
+      {
+        "label": "Steiermark",
+        "value": "Steiermark",
+        "sort": "Steiermark"
+      },
+      {
+        "label": "Tirol",
+        "value": "Tirol",
+        "sort": "Tirol"
+      },
+      {
+        "label": "Vorarlberg",
+        "value": "Vorarlberg",
+        "sort": "Vorarlberg"
+      },
+      {
+        "label": "Wien",
+        "value": "Wien",
+        "sort": "Wien"
+      }
+    ],
+    "ATTR_JSON.mandate_detail.wahlkreis": [
+      {
+        "label": "Bundeswahlvorschlag",
+        "value": "Bundeswahlvorschlag",
+        "sort": "Bundeswahlvorschlag"
+      },
+      {
+        "label": "Burgenland",
+        "value": "Burgenland",
+        "sort": "Burgenland"
+      },
+      {
+        "label": "Burgenland Nord",
+        "value": "Burgenland Nord",
+        "sort": "Burgenland Nord"
+      },
+      {
+        "label": "Burgenland Süd",
+        "value": "Burgenland Süd",
+        "sort": "Burgenland Süd"
+      },
+      {
+        "label": "Deutsch-Südtirol",
+        "value": "Deutsch-Südtirol",
+        "sort": "Deutsch-Südtirol"
+      },
+      {
+        "label": "Flachgau/Tennengau",
+        "value": "Flachgau/Tennengau",
+        "sort": "Flachgau/Tennengau"
+      },
+      {
+        "label": "Graz",
+        "value": "Graz",
+        "sort": "Graz"
+      },
+      {
+        "label": "Graz und Umgebung",
+        "value": "Graz und Umgebung",
+        "sort": "Graz und Umgebung"
+      },
+      {
+        "label": "Hausruckviertel",
+        "value": "Hausruckviertel",
+        "sort": "Hausruckviertel"
+      },
+      {
+        "label": "Innsbruck-Land",
+        "value": "Innsbruck-Land",
+        "sort": "Innsbruck-Land"
+      },
+      {
+        "label": "Innviertel",
+        "value": "Innviertel",
+        "sort": "Innviertel"
+      },
+      {
+        "label": "Kärnten",
+        "value": "Kärnten",
+        "sort": "Kärnten"
+      },
+      {
+        "label": "Kärnten Ost",
+        "value": "Kärnten Ost",
+        "sort": "Kärnten Ost"
+      },
+      {
+        "label": "Kärnten West",
+        "value": "Kärnten West",
+        "sort": "Kärnten West"
+      },
+      {
+        "label": "Klagenfurt",
+        "value": "Klagenfurt",
+        "sort": "Klagenfurt"
+      },
+      {
+        "label": "Lienz",
+        "value": "Lienz",
+        "sort": "Lienz"
+      },
+      {
+        "label": "Linz und Umgebung",
+        "value": "Linz und Umgebung",
+        "sort": "Linz und Umgebung"
+      },
+      {
+        "label": "Lungau/Pinzgau/Pongau",
+        "value": "Lungau/Pinzgau/Pongau",
+        "sort": "Lungau/Pinzgau/Pongau"
+      },
+      {
+        "label": "Mittel- und Untersteier",
+        "value": "Mittel- und Untersteier",
+        "sort": "Mittel- und Untersteier"
+      },
+      {
+        "label": "Mostviertel",
+        "value": "Mostviertel",
+        "sort": "Mostviertel"
+      },
+      {
+        "label": "Mühlviertel",
+        "value": "Mühlviertel",
+        "sort": "Mühlviertel"
+      },
+      {
+        "label": "Niederösterreich",
+        "value": "Niederösterreich",
+        "sort": "Niederösterreich"
+      },
+      {
+        "label": "Niederösterreich Mitte",
+        "value": "Niederösterreich Mitte",
+        "sort": "Niederösterreich Mitte"
+      },
+      {
+        "label": "Niederösterreich Ost",
+        "value": "Niederösterreich Ost",
+        "sort": "Niederösterreich Ost"
+      },
+      {
+        "label": "Niederösterreich Süd",
+        "value": "Niederösterreich Süd",
+        "sort": "Niederösterreich Süd"
+      },
+      {
+        "label": "Niederösterreich Süd-Ost",
+        "value": "Niederösterreich Süd-Ost",
+        "sort": "Niederösterreich Süd-Ost"
+      },
+      {
+        "label": "Nordtirol",
+        "value": "Nordtirol",
+        "sort": "Nordtirol"
+      },
+      {
+        "label": "Oberland",
+        "value": "Oberland",
+        "sort": "Oberland"
+      },
+      {
+        "label": "Oberösterreich",
+        "value": "Oberösterreich",
+        "sort": "Oberösterreich"
+      },
+      {
+        "label": "Obersteier",
+        "value": "Obersteier",
+        "sort": "Obersteier"
+      },
+      {
+        "label": "Obersteiermark",
+        "value": "Obersteiermark",
+        "sort": "Obersteiermark"
+      },
+      {
+        "label": "Oststeier",
+        "value": "Oststeier",
+        "sort": "Oststeier"
+      },
+      {
+        "label": "Oststeiermark",
+        "value": "Oststeiermark",
+        "sort": "Oststeiermark"
+      },
+      {
+        "label": "Reststimmenmandat",
+        "value": "Reststimmenmandat",
+        "sort": "Reststimmenmandat"
+      },
+      {
+        "label": "Salzburg",
+        "value": "Salzburg",
+        "sort": "Salzburg"
+      },
+      {
+        "label": "Salzburg Stadt",
+        "value": "Salzburg Stadt",
+        "sort": "Salzburg Stadt"
+      },
+      {
+        "label": "Steiermark",
+        "value": "Steiermark",
+        "sort": "Steiermark"
+      },
+      {
+        "label": "Steiermark Mitte",
+        "value": "Steiermark Mitte",
+        "sort": "Steiermark Mitte"
+      },
+      {
+        "label": "Steiermark Nord",
+        "value": "Steiermark Nord",
+        "sort": "Steiermark Nord"
+      },
+      {
+        "label": "Steiermark Nord-West",
+        "value": "Steiermark Nord-West",
+        "sort": "Steiermark Nord-West"
+      },
+      {
+        "label": "Steiermark Ost",
+        "value": "Steiermark Ost",
+        "sort": "Steiermark Ost"
+      },
+      {
+        "label": "Steiermark Süd",
+        "value": "Steiermark Süd",
+        "sort": "Steiermark Süd"
+      },
+      {
+        "label": "Steiermark Süd-Ost",
+        "value": "Steiermark Süd-Ost",
+        "sort": "Steiermark Süd-Ost"
+      },
+      {
+        "label": "Steiermark West",
+        "value": "Steiermark West",
+        "sort": "Steiermark West"
+      },
+      {
+        "label": "Thermenregion",
+        "value": "Thermenregion",
+        "sort": "Thermenregion"
+      },
+      {
+        "label": "Tirol",
+        "value": "Tirol",
+        "sort": "Tirol"
+      },
+      {
+        "label": "Traunviertel",
+        "value": "Traunviertel",
+        "sort": "Traunviertel"
+      },
+      {
+        "label": "Unterland",
+        "value": "Unterland",
+        "sort": "Unterland"
+      },
+      {
+        "label": "Viertel oberm Manhartsberg",
+        "value": "Viertel oberm Manhartsberg",
+        "sort": "Viertel oberm Manhartsberg"
+      },
+      {
+        "label": "Viertel oberm Wienerwald",
+        "value": "Viertel oberm Wienerwald",
+        "sort": "Viertel oberm Wienerwald"
+      },
+      {
+        "label": "Viertel unterm Manhartsberg",
+        "value": "Viertel unterm Manhartsberg",
+        "sort": "Viertel unterm Manhartsberg"
+      },
+      {
+        "label": "Viertel unterm Wienerwald",
+        "value": "Viertel unterm Wienerwald",
+        "sort": "Viertel unterm Wienerwald"
+      },
+      {
+        "label": "Villach",
+        "value": "Villach",
+        "sort": "Villach"
+      },
+      {
+        "label": "Vorarlberg",
+        "value": "Vorarlberg",
+        "sort": "Vorarlberg"
+      },
+      {
+        "label": "Vorarlberg Nord",
+        "value": "Vorarlberg Nord",
+        "sort": "Vorarlberg Nord"
+      },
+      {
+        "label": "Vorarlberg Süd",
+        "value": "Vorarlberg Süd",
+        "sort": "Vorarlberg Süd"
+      },
+      {
+        "label": "Wahlkreisverband I (Burgenland, Niederösterreich, Wien)",
+        "value": "Wahlkreisverband I (Burgenland, Niederösterreich, Wien)",
+        "sort": "Wahlkreisverband I (Burgenland, Niederösterreich, Wien)"
+      },
+      {
+        "label": "Wahlkreisverband I (Wien)",
+        "value": "Wahlkreisverband I (Wien)",
+        "sort": "Wahlkreisverband I (Wien)"
+      },
+      {
+        "label": "Wahlkreisverband II (K, OÖ, S, St, T u V)",
+        "value": "Wahlkreisverband II (K, OÖ, S, St, T u V)",
+        "sort": "Wahlkreisverband II (K, OÖ, S, St, T u V)"
+      },
+      {
+        "label": "Wahlkreisverband II (Niederösterreich)",
+        "value": "Wahlkreisverband II (Niederösterreich)",
+        "sort": "Wahlkreisverband II (Niederösterreich)"
+      },
+      {
+        "label": "Wahlkreisverband III - Oberösterreich",
+        "value": "Wahlkreisverband III - Oberösterreich",
+        "sort": "Wahlkreisverband III - Oberösterreich"
+      },
+      {
+        "label": "Wahlkreisverband III - Salzburg",
+        "value": "Wahlkreisverband III - Salzburg",
+        "sort": "Wahlkreisverband III - Salzburg"
+      },
+      {
+        "label": "Wahlkreisverband III - Tirol",
+        "value": "Wahlkreisverband III - Tirol",
+        "sort": "Wahlkreisverband III - Tirol"
+      },
+      {
+        "label": "Wahlkreisverband III (OÖ, S, T u. V)",
+        "value": "Wahlkreisverband III (OÖ, S, T u. V)",
+        "sort": "Wahlkreisverband III (OÖ, S, T u. V)"
+      },
+      {
+        "label": "Wahlkreisverband IV - Burgenland",
+        "value": "Wahlkreisverband IV - Burgenland",
+        "sort": "Wahlkreisverband IV - Burgenland"
+      },
+      {
+        "label": "Wahlkreisverband IV - Kärnten",
+        "value": "Wahlkreisverband IV - Kärnten",
+        "sort": "Wahlkreisverband IV - Kärnten"
+      },
+      {
+        "label": "Wahlkreisverband IV - Steiermark",
+        "value": "Wahlkreisverband IV - Steiermark",
+        "sort": "Wahlkreisverband IV - Steiermark"
+      },
+      {
+        "label": "Wahlkreisverband IV (B, K u St.)",
+        "value": "Wahlkreisverband IV (B, K u St.)",
+        "sort": "Wahlkreisverband IV (B, K u St.)"
+      },
+      {
+        "label": "Waldviertel",
+        "value": "Waldviertel",
+        "sort": "Waldviertel"
+      },
+      {
+        "label": "Weinviertel",
+        "value": "Weinviertel",
+        "sort": "Weinviertel"
+      },
+      {
+        "label": "Weststeiermark",
+        "value": "Weststeiermark",
+        "sort": "Weststeiermark"
+      },
+      {
+        "label": "Wien",
+        "value": "Wien",
+        "sort": "Wien"
+      },
+      {
+        "label": "Wien Innen-Ost",
+        "value": "Wien Innen-Ost",
+        "sort": "Wien Innen-Ost"
+      },
+      {
+        "label": "Wien Innen-Süd",
+        "value": "Wien Innen-Süd",
+        "sort": "Wien Innen-Süd"
+      },
+      {
+        "label": "Wien Innen-West",
+        "value": "Wien Innen-West",
+        "sort": "Wien Innen-West"
+      },
+      {
+        "label": "Wien Nord",
+        "value": "Wien Nord",
+        "sort": "Wien Nord"
+      },
+      {
+        "label": "Wien Nord-West",
+        "value": "Wien Nord-West",
+        "sort": "Wien Nord-West"
+      },
+      {
+        "label": "Wien Nordost",
+        "value": "Wien Nordost",
+        "sort": "Wien Nordost"
+      },
+      {
+        "label": "Wien Nordwest",
+        "value": "Wien Nordwest",
+        "sort": "Wien Nordwest"
+      },
+      {
+        "label": "Wien Süd",
+        "value": "Wien Süd",
+        "sort": "Wien Süd"
+      },
+      {
+        "label": "Wien Süd-West",
+        "value": "Wien Süd-West",
+        "sort": "Wien Süd-West"
+      },
+      {
+        "label": "Wien Südost",
+        "value": "Wien Südost",
+        "sort": "Wien Südost"
+      },
+      {
+        "label": "Wien Südwest",
+        "value": "Wien Südwest",
+        "sort": "Wien Südwest"
+      },
+      {
+        "label": "Wien Umgebung",
+        "value": "Wien Umgebung",
+        "sort": "Wien Umgebung"
+      },
+      {
+        "label": "Wien West",
+        "value": "Wien West",
+        "sort": "Wien West"
+      }
+    ],
+    "GESCHL_CODE": [
+      {
+        "label": "männlich",
+        "value": "M",
+        "sort": null
+      },
+      {
+        "label": "weiblich",
+        "value": "W",
+        "sort": null
+      }
+    ],
+    "PRAES": [
+      {
+        "label": "J",
+        "value": "J",
+        "sort": null
+      }
+    ]
+  },
+  "sources": [
+    "https://www.parlament.gv.at/Filter/api/filter/form?fbez=PERSON_409&listeId=409&pagesize=50"
+  ]
+}

@@ -1,0 +1,166 @@
+/** src/mcp-server/tools/definitions/get-document.tool.ts — read eligible parliamentary free works. */
+import { tool, z } from '@cyanheads/mcp-ts-core';
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
+import { blankAsUnset } from '../../../services/parliament/blank-as-unset.js';
+import { formatRecord, ORIGIN } from '../../../services/parliament/common.js';
+import {
+  DOCUMENT_MAX_BYTES,
+  documentSections,
+  markdownSize,
+  readDocument,
+} from '../../../services/parliament/proceedings/document-markdown.js';
+import { documentPath } from '../../../services/parliament/proceedings/document-path.js';
+import { getSource } from '../../../services/parliament/source.js';
+
+const sectionSchema = z
+  .object({
+    id: z.string().describe('Section selector for atparl_get_document.'),
+    label: z.string().describe('Heading, RN label, or positional label.'),
+    rn: z
+      .string()
+      .nullable()
+      .describe('Randnummer identifier when the section begins at a protocol anchor.'),
+    url: z.string().describe('Document URL, including the source anchor for an RN section.'),
+    size_bytes: z
+      .number()
+      .int()
+      .nonnegative()
+      .describe('Markdown size of this section in UTF-8 bytes.'),
+  })
+  .describe('Navigable document section.');
+
+/** Read an eligible document, or return navigable section selectors for a long body. */
+export const getDocument = tool('atparl_get_document', {
+  description:
+    'Read eligible Austrian parliamentary HTML documents as Markdown. For long documents, choose a section from the returned outline or use a Randnummer (RN) anchor to read a plenary protocol section.',
+  annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
+  input: z.strictObject({
+    url: z
+      .string()
+      .describe(
+        'Official Parliament document URL or /dokument/ path from another tool. An HTML plenary protocol may include an RN anchor such as #130.',
+      ),
+    section: blankAsUnset(z.string()).describe(
+      'Section ID from outline or next_section. If url has an RN anchor, the supplied section must match it.',
+    ),
+  }),
+  output: z.object({
+    url: z.string().describe('Canonical document URL without a selector.'),
+    found: z
+      .boolean()
+      .describe('Whether the document exists and is eligible, including PDF-only documents.'),
+    reason: z
+      .enum(['not_found', 'delisted', 'format_unavailable'])
+      .optional()
+      .describe('Why Markdown is unavailable. format_unavailable means the source is PDF-only.'),
+    source: z
+      .object({
+        url: z.string().describe('Official source of the parliamentary document.'),
+        credit: z.string().describe('Source credit and applicable reuse terms.'),
+      })
+      .describe('Parliament source attribution.'),
+    size_bytes: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe('Full converted body size in UTF-8 bytes.'),
+    markdown: z.string().optional().describe('Complete Markdown body or selected section.'),
+    outline: z
+      .array(sectionSchema)
+      .optional()
+      .describe('Ordered section selectors for a body over 40,000 bytes.'),
+    section: sectionSchema.optional().describe('Details of the selected section.'),
+    next_section: z
+      .string()
+      .nullable()
+      .optional()
+      .describe('Selector for the following section, or null at the end.'),
+  }),
+  enrichment: { notice: z.string().optional().describe('How to read an outlined document.') },
+  errors: [
+    {
+      reason: 'invalid_identifier',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'The URL is malformed or selectors disagree.',
+      recovery: 'Use an official document URL and at most one selector.',
+    },
+    {
+      reason: 'not_licensed',
+      code: JsonRpcErrorCode.Forbidden,
+      when: 'The requested document family or variant is excluded.',
+      recovery: 'Use item metadata or choose an eligible parliamentary document.',
+      thrownBy: 'service',
+    },
+    {
+      reason: 'unknown_section',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'The section or RN selector is absent.',
+      recovery: 'Call without a selector and use an ID from the outline.',
+    },
+    {
+      reason: 'upstream_contract',
+      code: JsonRpcErrorCode.SerializationError,
+      when: 'The Parliament document returned an incompatible response.',
+      recovery: 'Retry once and retain the request ID if the error persists.',
+      thrownBy: 'service',
+    },
+  ],
+  async handler(input, ctx) {
+    const { path, rn } = documentPath(input.url);
+    if (rn && input.section !== undefined && input.section !== `rn-${rn}`) {
+      throw ctx.fail(
+        'invalid_identifier',
+        'The RN anchor and section ID must select the same section.',
+      );
+    }
+    const url = ORIGIN + path;
+    const source = {
+      url,
+      credit: 'Parlament Österreich, parliamentary free work (converted to Markdown)',
+    };
+    const parliament = getSource();
+    const policy = await parliament.delistings(ctx.signal);
+    if (policy.blocked(url)) return { url, source, found: false, reason: 'delisted' as const };
+    if (/\.pdf$/iu.test(path))
+      return { url, source, found: true, reason: 'format_unavailable' as const };
+    const raw = await parliament.document(path, ctx.signal);
+    if (!raw) return { url, source, found: false, reason: 'not_found' as const };
+    if (raw.kind === 'pdf')
+      return { url, source, found: true, reason: 'format_unavailable' as const };
+
+    const blocks = readDocument(raw.html, url, policy);
+    const markdown = blocks.map(({ text }) => text).join('\n\n');
+    const size_bytes = markdownSize(markdown);
+    const selected = input.section ?? (rn ? `rn-${rn}` : null);
+    if (!selected && size_bytes <= DOCUMENT_MAX_BYTES)
+      return { url, source, found: true, markdown, size_bytes };
+    const sections = documentSections(blocks, url);
+    if (selected) {
+      const index = sections.findIndex(({ id }) => id === selected);
+      const section = sections[index];
+      if (!section) throw ctx.fail('unknown_section');
+      const { markdown: sectionMarkdown, ...entry } = section;
+      return {
+        url,
+        source,
+        found: true,
+        size_bytes,
+        markdown: sectionMarkdown,
+        section: entry,
+        next_section: sections[index + 1]?.id ?? null,
+      };
+    }
+    ctx.enrich.notice(
+      `The Markdown body exceeds ${DOCUMENT_MAX_BYTES} UTF-8 bytes. Use a section ID from the outline to read it in parts.`,
+    );
+    return {
+      url,
+      source,
+      found: true,
+      size_bytes,
+      outline: sections.map(({ markdown: _, ...entry }) => entry),
+    };
+  },
+  format: formatRecord,
+});

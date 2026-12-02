@@ -1,0 +1,551 @@
+/** Licensed projections of parliamentary histories, procedural and legislative. */
+import { z } from '@cyanheads/mcp-ts-core';
+import { forbidden } from '@cyanheads/mcp-ts-core/errors';
+import { load } from 'cheerio';
+import { absoluteUrl, isoDate, ORIGIN, textOf } from '../common.js';
+import { itemTypes } from '../reference-data.js';
+import { type Delistings, getSource } from '../source.js';
+import {
+  type History,
+  historyEnvelope,
+  type ItemDetail,
+  type ItemStage,
+  type itemHistoryOutput,
+  type RawStage,
+  sourceAnchor,
+} from './item-history-schema.js';
+import {
+  type Chamber,
+  familyOf,
+  type ItemSelector,
+  isAnswer,
+  isQuestionOrAnswer,
+  itemPath,
+  primaryCitation,
+  type ResolvedItem,
+  resolveItem,
+  safeCitation,
+  safeUrl,
+  upstreamContract,
+} from './item-identity.js';
+import { clubAlias } from './item-search.js';
+import { stageVotes } from './item-votes.js';
+
+type Projection = { policy: Delistings; chamber: Chamber; period: string; excluded: Set<string> };
+type Related = ItemDetail['related_items'][number];
+const freeWork = 'Parlament Österreich, parliamentary free work' as const;
+const source = (url: string) => ({
+  url,
+  attribution: 'Parlament Österreich, CC BY 4.0',
+  changes: 'Normalized history fields with licensed excerpts only.',
+});
+const answerCitation = /^(\d+)\/AB(?:PR|M)?(?:-BR)?(?:\/\d{2,4})?$/;
+const statementPath = /\/(?:gegenstand|dokument)\/[^/]+\/SN[^/]*(?:\/|$)/i;
+const restrictedText =
+  /\b(?:Schriftliche (?:Anfrage|Beantwortung)|Anfragebeantwortung|Stellungnahme)\b|\b[1-9]\d*\/(?:J(?:PR)?|AB(?:PR|M)?)(?:-BR)?\b/i;
+
+function rawLinks(html: string): { href: string; label: string }[] {
+  const $ = load(html, {}, false);
+  $('script,style,template,[hidden],[aria-hidden="true"]').remove();
+  return $('a[href]')
+    .toArray()
+    .flatMap((element) => {
+      const href = $(element).attr('href');
+      return href ? [{ href, label: textOf($(element).html() ?? '') }] : [];
+    });
+}
+
+function legalText(value: string | null | undefined, projection: Projection): string | null {
+  if (!value) return null;
+  const $ = load(value, {}, false);
+  $('script,style,template,[hidden],[aria-hidden="true"]').remove();
+  for (const anchor of $('a[href]').toArray()) {
+    const href = absoluteUrl($(anchor).attr('href') ?? '');
+    if (!href) continue;
+    const path = new URL(href).pathname;
+    if (
+      statementPath.test(path) ||
+      isQuestionOrAnswer(path) ||
+      /\/gegenstand\/[^/]+\/ME\//.test(path)
+    )
+      return null;
+  }
+  $('br').replaceWith('\n');
+  $('li,p,tr,div').append('\n');
+  const text = $.root()
+    .text()
+    .split('\n')
+    .map((line) => line.replace(/[\t\r ]+/g, ' ').trim())
+    .filter(Boolean)
+    .join('\n');
+  if (!text || restrictedText.test(text)) return null;
+  const folded = text.toLocaleLowerCase('de-AT');
+  for (const blocked of projection.excluded) if (folded.includes(blocked)) return null;
+  return (
+    text
+      .replace(/https?:\/\/[^\s<>"']+/g, (url) => (projection.policy.blocked(url) ? '' : url))
+      .trim() || null
+  );
+}
+
+type DocumentGroup = NonNullable<History['documents']>[number];
+function documents(
+  groups: DocumentGroup[] | null | undefined,
+  projection: Projection,
+): ItemDetail['documents'] {
+  return (groups ?? []).flatMap((group) => {
+    const alternatives = (group.documents ?? []).flatMap<
+      ItemDetail['documents'][number]['alternatives'][number]
+    >((document) => {
+      const url = safeUrl(document.link, projection.policy);
+      if (!url) return [];
+      const parsed = new URL(url);
+      const format = document.type?.toUpperCase();
+      if (
+        parsed.origin !== ORIGIN ||
+        !/^\/dokument\/(?:[IVX]+|BR)\/(?:I|A|AUB|BNR|PET|NRSITZ|BRSITZ|I-BR|A-BR|AA(?:-BR)?|AAA|AEA(?:-BR)?|EAA|GAA|UEA(?:-BR)?|URH2|ZA|BS|BSE|BSESM)\/[1-9]\d*\/[^/]+\.(?:html|pdf)$/i.test(
+          parsed.pathname,
+        ) ||
+        (format !== 'HTML' && format !== 'PDF')
+      )
+        return [];
+      return [{ format, url, attribution: freeWork }];
+    });
+    return alternatives.length ? [{ title: legalText(group.title, projection), alternatives }] : [];
+  });
+}
+
+function protocol(raw: RawStage['fsth'], projection: Projection): ItemStage['protocol'] {
+  return (raw ?? []).flatMap((anchor) => {
+    const url = safeUrl(anchor.url ?? undefined, projection.policy);
+    if (!url || !new URL(url).pathname.match(/^\/dokument\/[^/]+\/(?:NRSITZ|BRSITZ)\//)) return [];
+    const hash = new URL(url).hash.slice(1);
+    const rn = /^\d+(?:\.\d+)*$/.test(hash)
+      ? hash
+      : (/^RN\/(\d+(?:\.\d+)*)$/.exec(anchor.text ?? '')?.[1] ?? null);
+    return [{ url, rn, label: rn ? `RN/${rn}` : null }];
+  });
+}
+
+function personHref(value: string | undefined): { url: string; pad: string } | null {
+  const url = value && absoluteUrl(value);
+  if (!url || new URL(url).origin !== ORIGIN) return null;
+  const pad = /^\/person\/([1-9]\d*)\/?$/.exec(new URL(url).pathname)?.[1];
+  return pad ? { url, pad } : null;
+}
+
+const speechAnchors = z.array(sourceAnchor).nullish();
+const speechVideo = z.object({ url: z.string().nullish() }).nullish();
+function speeches(raw: RawStage['reden'], projection: Projection): ItemStage['speeches'] {
+  if (!raw) return [];
+  const { header, rows } = raw.data;
+  const column = (label: string, className: string) =>
+    header.findIndex((entry) => entry.label === label || entry.class === className);
+  const nameIndex = header.findIndex(
+    (entry) =>
+      entry.label === 'Name und Klub' ||
+      entry.label === 'Name und Fraktion' ||
+      entry.class === 'his-col-namefraktion',
+  );
+  const kindIndex = column('Wortmeldungsart', 'his-col-wortmeldungsart');
+  const protocolIndex = column('Protokoll', 'his-col-protokoll');
+  const videoIndex = column('Video', 'his-col-video');
+  if (nameIndex < 0 || kindIndex < 0 || protocolIndex < 0 || videoIndex < 0)
+    upstreamContract('The history omitted a speech column.');
+  return rows.flatMap((row) => {
+    const value = row[nameIndex];
+    if (typeof value !== 'string')
+      upstreamContract('The history returned a malformed speaker name.');
+    const name = legalText(value, projection);
+    if (!name) return [];
+    const parts = /^(.*) \(([A-Z](?:\/[A-Z]+)?)\)$/.exec(name);
+    const clubLetter = parts?.[2] ?? null;
+    const person = personHref(rawLinks(value)[0]?.href);
+    const anchors = speechAnchors.safeParse(row[protocolIndex]);
+    const video = speechVideo.safeParse(row[videoIndex]);
+    if (!anchors.success || !video.success)
+      upstreamContract('The history returned malformed speech links.');
+    const kind = row[kindIndex];
+    return [
+      {
+        name: parts?.[1] ?? name,
+        club_letter: clubLetter,
+        club: clubLetter
+          ? clubAlias(clubLetter.charAt(0), projection.chamber, projection.period, true)
+          : null,
+        pad: person?.pad ?? null,
+        person_url: safeUrl(person?.url, projection.policy),
+        kind: typeof kind === 'string' ? legalText(kind, projection) : null,
+        protocol: protocol(anchors.data, projection),
+        video_url: safeUrl(video.data?.url ?? undefined, projection.policy),
+      },
+    ];
+  });
+}
+
+function linkKind(path: string): ItemStage['links'][number]['kind'] {
+  if (/^\/(?:gegenstand|sitzung)\/[^/]+\/(?:NRSITZ|BRSITZ)\//.test(path)) return 'sitting';
+  if (path.startsWith('/ausschuss/')) return 'committee';
+  if (path.startsWith('/person/')) return 'person';
+  if (path.startsWith('/dokument/')) return 'document';
+  if (itemPath(path)) return 'item';
+  return 'other';
+}
+
+function stages(
+  raw: RawStage[] | null | undefined,
+  projection: Projection,
+  phase: number | null,
+  question = false,
+): ItemDetail['stages'] {
+  return (raw ?? []).map((stage) => {
+    const original = stage.text ?? '';
+    const plain = textOf(original);
+    const kind: ItemStage['kind'] = /^Einlangen im (?:Nationalrat|Bundesrat)\b/i.test(plain)
+      ? 'filing'
+      : /^Übermittlung an\b/i.test(plain)
+        ? 'transmission'
+        : /^Schriftliche Beantwortung\b/i.test(plain)
+          ? 'answer'
+          : /Mitteilung des Einlangens/i.test(plain)
+            ? 'notice'
+            : 'proceeding';
+    const links = rawLinks(original).flatMap(({ href, label }) => {
+      const url = safeUrl(href, projection.policy);
+      if (!url) return [];
+      const parsed = new URL(url);
+      const type = linkKind(parsed.pathname);
+      if (statementPath.test(parsed.pathname)) return [];
+      if (question && type !== 'sitting' && !(type === 'item' && isAnswer(parsed.pathname)))
+        return [];
+      if (isQuestionOrAnswer(parsed.pathname) && type !== 'item') return [];
+      const title =
+        isQuestionOrAnswer(parsed.pathname) || /\/ME\//.test(parsed.pathname)
+          ? safeCitation(label)
+            ? label
+            : 'Parliamentary reference'
+          : legalText(label, projection);
+      return [{ label: title ?? url, url, kind: type }];
+    });
+    let text = legalText(original, projection);
+    if (question) {
+      if (kind === 'filing')
+        text =
+          /^Einlangen im (?:Nationalrat|Bundesrat)(?: \(Frist:\s*\d{1,2}\.\d{1,2}\.\d{4}\))?/i.exec(
+            plain,
+          )?.[0] ?? null;
+      else if (kind === 'answer') text = 'Schriftliche Beantwortung';
+      else if (kind === 'notice') text = 'Mitteilung des Einlangens';
+      else if (kind === 'transmission') text = 'Übermittlung an die zuständige Stelle';
+      else text = null;
+    }
+    return {
+      phase,
+      date: stage.date ? isoDate(stage.date) : null,
+      text,
+      kind,
+      priority: stage.priority ?? null,
+      links,
+      protocol: protocol(stage.fsth, projection),
+      documents: question ? [] : documents(stage.documents, projection),
+      speeches: question ? [] : speeches(stage.reden, projection),
+    };
+  });
+}
+
+function relatedItems(history: History, projection: Projection): Related[] {
+  const related = new Map<string, Related>();
+  const put = (
+    href: string,
+    citation: string | null | undefined,
+    subject: string | null | undefined,
+    relationship: string | null | undefined,
+  ) => {
+    const full = absoluteUrl(href);
+    if (!full || new URL(full).origin !== ORIGIN) return;
+    const path = itemPath(new URL(full).pathname);
+    if (!path || statementPath.test(path) || /\/(?:NR|BR)SITZ\//.test(path)) return;
+    const restricted = isQuestionOrAnswer(path) || /\/ME\//.test(path);
+    const existing = related.get(path);
+    const safeRelationship =
+      restricted && isAnswer(path) ? 'Beantwortung' : legalText(relationship, projection);
+    const relationships = [
+      ...new Set([
+        ...(existing?.relationships ?? []),
+        ...(safeRelationship ? [safeRelationship] : []),
+      ]),
+    ];
+    related.set(path, {
+      id: path.slice('/gegenstand/'.length),
+      url: safeUrl(ORIGIN + path, projection.policy),
+      citation: citation && safeCitation(citation) ? citation : (existing?.citation ?? null),
+      title: restricted ? null : (legalText(subject, projection) ?? existing?.title ?? null),
+      relationships,
+    });
+  };
+  for (const ref of history.reference ?? [])
+    if (ref.url) put(ref.url, ref.zitation, ref.subject, ref.text);
+  const stageTexts = [
+    history.status?.description,
+    ...(history.stages ?? []).map((stage) => stage.text),
+    ...(history.phase ?? []).flatMap((phase) => (phase.stages ?? []).map((stage) => stage.text)),
+  ];
+  for (const html of stageTexts) {
+    if (!html) continue;
+    const text = textOf(html);
+    const relation =
+      /(?:Beschluss im (?:Nationalrat|Bundesrat)|Bericht|Schriftliche Beantwortung)/i.exec(
+        text,
+      )?.[0];
+    for (const { href, label } of rawLinks(html)) put(href, label, null, relation);
+  }
+  return [...related.values()];
+}
+
+function answer(history: History, projection: Projection): ItemDetail['answer'] {
+  for (const stage of history.stages ?? []) {
+    if (!stage.text || !/^Schriftliche Beantwortung\b/i.test(textOf(stage.text))) continue;
+    for (const { href, label } of rawLinks(stage.text)) {
+      const path = itemPath(href);
+      if (!path || !isAnswer(path)) continue;
+      const reference = history.reference?.find(
+        (entry) =>
+          entry.url &&
+          itemPath(entry.url) === path &&
+          entry.zitation &&
+          answerCitation.test(entry.zitation),
+      );
+      const citation = answerCitation.test(label) ? label : reference?.zitation;
+      if (!citation || answerCitation.exec(citation)?.[1] !== path.split('/').at(-1)) continue;
+      return {
+        citation,
+        date: stage.date ? isoDate(stage.date) : null,
+        url: safeUrl(ORIGIN + path, projection.policy),
+      };
+    }
+  }
+  return null;
+}
+
+function legalReferences(
+  history: History,
+  projection: Projection,
+): Pick<ItemDetail, 'gazette' | 'legal_references'> {
+  const gazette: ItemDetail['gazette'] = [];
+  const legal_references: ItemDetail['legal_references'] = [];
+  for (const entry of history.status?.bgbllinks ?? []) {
+    const url = safeUrl(entry.link, projection.policy);
+    if (!url) continue;
+    const parsed = new URL(url);
+    const documentNumber = parsed.searchParams.get('Dokumentnummer');
+    const match = documentNumber && /^BGBLA_(\d{4})_(I{1,3})_(\d+)$/.exec(documentNumber);
+    if (
+      match &&
+      documentNumber &&
+      parsed.searchParams.get('Abfrage')?.toLowerCase() === 'bgblauth' &&
+      /^(?:www\.)?ris\.bka\.gv\.at$/.test(parsed.hostname)
+    ) {
+      gazette.push({
+        citation: `BGBl. ${match[2]} Nr. ${match[3]}/${match[1]}`,
+        url,
+        document_number: documentNumber,
+      });
+    } else {
+      legal_references.push({ label: legalText(entry.title, projection) ?? url, url });
+    }
+  }
+  return { gazette, legal_references };
+}
+
+function historyDetail(history: History, resolved: ResolvedItem, policy: Delistings): ItemDetail {
+  const chamber = history.gp_code === 'BR' ? 'BR' : 'NR';
+  const period = history.nr_gp_code ?? (chamber === 'NR' ? history.gp_code : null);
+  const group = itemTypes.find(
+    (entry) =>
+      entry.chamber === chamber &&
+      entry.subtypes.some(
+        (subtype) => subtype.doktyp === history.doktyp && subtype.sample?.ityp === history.ityp,
+      ),
+  );
+  const subtype = group?.subtypes.find((option) => option.doktyp === history.doktyp);
+  const type = group && familyOf(group.vhg);
+  if (!type || !subtype) upstreamContract('Parliament returned an unsupported item history type.');
+  const question = type === 'written_question';
+  const excluded = new Set<string>();
+  function exclude(value: string | null | undefined) {
+    if (value) excluded.add(textOf(value).toLocaleLowerCase('de-AT'));
+  }
+  if (question) {
+    exclude(history.title);
+    exclude(history.description);
+  }
+  for (const ref of history.reference ?? []) {
+    if (
+      (ref.url && (isQuestionOrAnswer(ref.url) || statementPath.test(ref.url))) ||
+      (ref.zitation && isQuestionOrAnswer(ref.zitation))
+    )
+      exclude(ref.subject);
+  }
+  excluded.delete('');
+  const projection: Projection = { policy, chamber, period: period ?? '', excluded };
+  const phases: ItemDetail['phases'] = [];
+  const orderedStages: ItemStage[] = [];
+  const votes: ItemDetail['votes'] = [];
+  if (!question) {
+    const blocks = new Map((history.phase ?? []).map((phase) => [phase.id, phase]));
+    const available = history.progress ?? [];
+    const ordered = [
+      ...available,
+      ...(history.phase ?? [])
+        .filter((block) => !available.some((entry) => entry.id === block.id))
+        .map((block) => ({ id: block.id, name: block.name, empty: null })),
+    ];
+    for (const phase of ordered) {
+      const block = blocks.get(phase.id);
+      const name = legalText(phase.name ?? block?.name, projection);
+      const phaseChamber: Chamber = /(?:^|\s)BR\b/.test(name ?? '')
+        ? 'BR'
+        : /(?:^|\s)NR\b/.test(name ?? '')
+          ? 'NR'
+          : chamber;
+      const phaseProjection = { ...projection, chamber: phaseChamber };
+      const phaseStages = stages(block?.stages, phaseProjection, phase.id);
+      phases.push({
+        id: phase.id,
+        name,
+        empty: phase.empty ?? null,
+        documents: documents(block?.documents, phaseProjection),
+      });
+      orderedStages.push(...phaseStages);
+      votes.push(
+        ...stageVotes(phaseStages, phase.id, phaseChamber, projection.period, block?.vote),
+      );
+    }
+  }
+  const topStages = stages(history.stages, projection, null, question);
+  orderedStages.push(...topStages);
+  if (!question) votes.push(...stageVotes(topStages, null, chamber, projection.period));
+  const filing = topStages.find((stage) => stage.kind === 'filing')?.text ?? '';
+  const deadline = /\bFrist:\s*(\d{1,2}\.\d{1,2}\.\d{4})/.exec(filing)?.[1];
+  const terms = (field: History['topics']) =>
+    (field?.data?.bubbles ?? []).flatMap(({ label }) => legalText(label, projection) ?? []);
+  return {
+    id: resolved.path.slice('/gegenstand/'.length),
+    citation: history.zitation,
+    chamber,
+    period,
+    type,
+    subtype: history.doktyp,
+    subtype_label: question
+      ? subtype.label
+      : (legalText(history.type, projection) ?? subtype.label),
+    title: question ? null : legalText(history.title, projection),
+    description: question ? null : legalText(history.description, projection),
+    entry_date: history.einlangen ? isoDate(history.einlangen) : null,
+    deadline: question ? (deadline ? isoDate(deadline) : null) : null,
+    status:
+      question || !history.status
+        ? null
+        : {
+            code: history.status.number ?? null,
+            text: legalText(history.status.description, projection),
+          },
+    short_information:
+      question || !history.shortinfo
+        ? null
+        : {
+            title: legalText(history.shortinfo.titel, projection),
+            part_one: legalText(history.shortinfo.teil1, projection),
+            part_two: legalText(history.shortinfo.teil2, projection),
+            date: history.shortinfo.stand ? isoDate(history.shortinfo.stand) : null,
+          },
+    phases,
+    stages: orderedStages,
+    documents: question ? [] : documents(history.documents, projection),
+    ...(question ? { gazette: [], legal_references: [] } : legalReferences(history, projection)),
+    related_items: question ? [] : relatedItems(history, projection),
+    people: (history.names ?? []).flatMap((entry) => {
+      const person = personHref(entry.url ?? undefined);
+      const name = legalText(entry.name, projection);
+      return name
+        ? [
+            {
+              name,
+              role: legalText(entry.funktext, projection),
+              pad: person?.pad ?? null,
+              url: safeUrl(person?.url, policy),
+              club: entry.frak_code
+                ? clubAlias(
+                    entry.frak_code,
+                    chamber,
+                    projection.period,
+                    /^[A-Z]$/.test(entry.frak_code),
+                  )
+                : null,
+              ministry: legalText(entry.ltext, projection),
+            },
+          ]
+        : [];
+    }),
+    topics: terms(history.topics),
+    keywords: question ? [] : terms(history.headwords),
+    eurovoc: question ? [] : terms(history.eurovoc),
+    press: question
+      ? []
+      : (history.correspondence ?? []).flatMap((entry) => {
+          const url = safeUrl(entry.url ?? undefined, policy);
+          const title = legalText(entry.title, projection);
+          return url &&
+            title &&
+            new URL(url).origin === ORIGIN &&
+            /^\/aktuelles\/pk\//.test(new URL(url).pathname)
+            ? [{ url, title, date: entry.date ? isoDate(entry.date) : null }]
+            : [];
+        }),
+    votes,
+    answer: question ? answer(history, projection) : null,
+  };
+}
+
+/** Resolve a parliamentary item without fetching excluded document families. */
+export async function getItemHistory(
+  input: ItemSelector,
+  signal: AbortSignal,
+): Promise<z.infer<typeof itemHistoryOutput>> {
+  const selected = resolveItem(input);
+  if (selected.mode === 'excluded')
+    throw forbidden('Written answer records are outside the licensed item surface.', {
+      reason: 'not_licensed',
+    });
+  const request = getSource();
+  const policy = await request.delistings(signal);
+  const url = ORIGIN + selected.path;
+  if (policy.blocked(url))
+    return { found: false, reason: 'delisted', url: null, citation: selected.citation };
+  if (selected.mode === 'reference') {
+    const citation = selected.citation ?? `${selected.path.split('/').at(-1)}/ME`;
+    return { found: false, reason: 'reference_only', url, citation, source: source(url) };
+  }
+  const page = await request.page(selected.path, signal);
+  if (!page) return { found: false, reason: 'not_found', url, citation: selected.citation };
+  const parsed = historyEnvelope.safeParse(page);
+  if (!parsed.success) upstreamContract('Parliament did not return a recognizable item history.');
+  const { content } = parsed.data;
+  const [, , gp, ityp, number] = selected.path.split('/');
+  if (content.deleted)
+    return { found: false, reason: 'delisted', url: null, citation: selected.citation };
+  if (
+    content.gp_code !== gp ||
+    content.ityp !== ityp ||
+    String(content.inr) !== number ||
+    !safeCitation(content.zitation)
+  )
+    upstreamContract('Parliament returned a different record from the requested item path.');
+  if (
+    selected.citation &&
+    primaryCitation(content.zitation) !== selected.citation &&
+    !content.zitation.startsWith(`${selected.citation} und Zu `)
+  )
+    return { found: false, reason: 'not_found', url, citation: selected.citation };
+  return { found: true, url, ...historyDetail(content, selected, policy), source: source(url) };
+}

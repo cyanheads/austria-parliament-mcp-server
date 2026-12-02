@@ -1,0 +1,25 @@
+{
+  "entries": [
+    "Arbeit",
+    "Außenpolitik",
+    "Bildung",
+    "Budget und Finanzen",
+    "Europäische Union",
+    "Familie und Generationen",
+    "Frauen und Gleichbehandlung",
+    "Gesundheit und Ernährung",
+    "Information und Medien",
+    "Inneres und Recht",
+    "Innovation, Technologie und Forschung",
+    "Klima, Umwelt und Energie",
+    "Kultur",
+    "Land- und Forstwirtschaft",
+    "Landesverteidigung",
+    "Parlament und Demokratie",
+    "Soziales",
+    "Sport",
+    "Verkehr und Infrastruktur",
+    "Wirtschaft"
+  ],
+  "sources": ["https://www.parlament.gv.at/Filter/api/filterform/form?fbez=FP_001"]
+}

@@ -1,0 +1,236 @@
+/** @fileoverview Sitting index filtering, pagination, and MCP rendering. */
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
+import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { contentText, origin, robots, stubParliament } from '../source/fixtures.js';
+
+let searchSittings: typeof import('@/mcp-server/tools/definitions/search-sittings.tool.js').searchSittings;
+beforeEach(async () => {
+  vi.resetModules();
+  ({ searchSittings } = await import('@/mcp-server/tools/definitions/search-sittings.tool.js'));
+});
+afterEach(() => vi.unstubAllGlobals());
+
+function envelope(rows: unknown[][]) {
+  return {
+    header: [
+      { rnr: 1, label: 'Art' },
+      { rnr: 2, label: 'uri' },
+      { rnr: 3, feld_name: 'GP_CODE' },
+      { rnr: 4, label: 'inr' },
+      { rnr: 5, label: 'Zitation' },
+      { rnr: 6, label: 'Art' },
+      { rnr: 7, feld_name: 'DATUM' },
+      { rnr: 8, label: 'Gesamtprotokoll' },
+      { rnr: 9, feld_name: 'NBVS' },
+    ],
+    count: rows.length,
+    pages: rows.length ? 1 : 0,
+    lastSync: '2026-06-17 10:00:00',
+    rows,
+  };
+}
+
+function row(period: string, number: number, date: string, family = 'NRSITZ', links?: string) {
+  return [
+    'Plenarsitzung',
+    `/gegenstand/${family === 'BRSITZ' ? 'BR' : period}/${family}/${number}`,
+    period,
+    number,
+    `${number}/${family}`,
+    'Gegensätzlicher Typ',
+    date,
+    links ?? null,
+    family,
+  ];
+}
+
+it('applies strict local filters, then sorts and paginates candidates before exclusions', async () => {
+  const html = '/dokument/XXVIII/NRSITZ/72/fnameorig_123.html';
+  const pdf = '/dokument/XXVIII/NRSITZ/72/imfname_123.pdf';
+  const blocked = '/gegenstand/XXVIII/NRSITZ/71';
+  const request = stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots(blocked);
+    expect(url.pathname + url.search).toBe('/Filter/api/filter/data/211?js=eval&showAll=true');
+    expect(init?.method).toBe('POST');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      DATUM: ['2025-10-01', '2025-10-20'],
+      GP_CODE: ['XXVIII'],
+      NBVS: ['NRSITZ'],
+    });
+    return Response.json(
+      envelope([
+        row('XXVIII', 73, '2025-10-01'),
+        row(
+          'XXVIII',
+          72,
+          '2025-10-20T00:00:00',
+          'NRSITZ',
+          `<a href="${pdf}">PDF</a><a href="${html}">HTML</a>`,
+        ),
+        row('XXVII', 74, '2025-10-20'),
+        row('XXVIII', 75, '2025-10-21'),
+        row('XXVIII', 76, '2025-09-30'),
+        row('XXVIII', 977, '2025-10-20', 'BRSITZ'),
+        row('XXVIII', 71, '2025-10-20'),
+      ]),
+    );
+  });
+  const input = {
+    chamber: 'NR' as const,
+    period: 28,
+    date_from: '2025-10-01',
+    date_to: '2025-10-20',
+    limit: 1,
+  };
+  const first = await runToolContract(searchSittings, input);
+  expect(first.structuredContent).toMatchObject({
+    items: [],
+    count: 3,
+    page: 1,
+    next_page: 2,
+    has_more: true,
+    withheld: 1,
+    withheld_reason: 'delisted',
+    data_as_of: '2026-06-17T10:00:00+02:00',
+  });
+  expect(contentText(first)).toContain('delisted');
+  const second = await runToolContract(searchSittings, { ...input, page: 2 });
+  expect(second.structuredContent).toMatchObject({
+    items: [
+      {
+        id: 'XXVIII/NRSITZ/72',
+        number: 72,
+        chamber: 'NR',
+        period: 'XXVIII',
+        date: '2025-10-20',
+        protocol_html_url: origin + html,
+        protocol_pdf_url: origin + pdf,
+      },
+    ],
+    filters: { chamber: 'NR', period: 'XXVIII', date_from: '2025-10-01', date_to: '2025-10-20' },
+    next_page: 3,
+    withheld: 0,
+  });
+  expect(contentText(second)).toContain(`](<${origin}${html}>)`);
+  expect(contentText(second)).toContain(`](<${origin}${pdf}>)`);
+  const third = await runToolContract(searchSittings, { ...input, page: 3 });
+  expect(third.structuredContent).toMatchObject({
+    items: [{ number: 73, date: '2025-10-01', protocol_html_url: null, protocol_pdf_url: null }],
+    has_more: false,
+    next_page: null,
+  });
+  expect(contentText(third)).toContain('null');
+  const tail = await runToolContract(searchSittings, { ...input, page: 4 });
+  expect(tail.structuredContent).toMatchObject({ items: [], count: 3, next_page: null });
+  expect(contentText(tail)).toContain('[]');
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('reports empty date-window coverage and clamps the candidate cap', async () => {
+  stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(JSON.parse(String(init?.body))).toEqual({
+      DATUM: ['1990-01-01', '1990-12-31'],
+      NBVS: ['NRSITZ', 'BRSITZ'],
+    });
+    return Response.json(envelope([]));
+  });
+  const result = await runToolContract(searchSittings, {
+    date_from: '1990-01-01',
+    date_to: '1990-12-31',
+    limit: 101,
+  });
+  expect(result.structuredContent).toMatchObject({
+    items: [],
+    count: 0,
+    limit: 100,
+    next_page: null,
+    filters: { chamber: null, period: null, date_from: '1990-01-01', date_to: '1990-12-31' },
+    coverage_start: '1996-01-15',
+    notices: [
+      'The requested limit was clamped to 100.',
+      'No published sittings match the effective period and date window.',
+    ],
+  });
+  expect(contentText(result)).toContain('clamped to 100');
+  expect(contentText(result)).toContain('No published sittings');
+});
+
+it('caps a populated page and retains the remaining candidate on the next page', async () => {
+  stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(JSON.parse(String(init?.body))).toEqual({
+      NBVS: ['NRSITZ', 'BRSITZ'],
+    });
+    return Response.json(
+      envelope([
+        row('XXVIII', 330, '2025-06-30'),
+        ...Array.from({ length: 101 }, (_, index) => row('XXVIII', 320 - index, '2025-07-01')),
+      ]),
+    );
+  });
+  const result = await runToolContract(searchSittings, { date_from: '2025-07-01', limit: 200 });
+  expect(result.structuredContent).toMatchObject({
+    count: 101,
+    limit: 100,
+    page: 1,
+    has_more: true,
+    next_page: 2,
+    filters: { chamber: null, period: null, date_from: '2025-07-01', date_to: null },
+  });
+  expect(result.structuredContent).toHaveProperty('items.length', 100);
+  expect(contentText(result)).toContain('next_page: 2');
+  const remainder = await runToolContract(searchSittings, {
+    date_from: '2025-07-01',
+    limit: 200,
+    page: 2,
+  });
+  expect(remainder.structuredContent).toMatchObject({
+    items: [{ number: 320 }],
+    count: 101,
+    has_more: false,
+    next_page: null,
+  });
+  expect(contentText(remainder)).toContain('number: 320');
+});
+
+it('rejects invalid inputs before a fetch and reports incompatible rows with recovery', async () => {
+  const request = stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : Response.json(envelope([row('XXVIII', 101, 'not a date')])),
+  );
+  const unknownInput = { limit: 1, extra: true };
+  const strict = await runToolContract(searchSittings, unknownInput);
+  expect(strict.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.InvalidParams },
+  });
+  const invalid = await runToolContract(searchSittings, {
+    date_from: '2025-10-21',
+    date_to: '2025-10-20',
+  });
+  expect(invalid.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.ValidationError, data: { reason: 'invalid_filter' } },
+  });
+  expect(contentText(invalid)).toContain('supply an ordered date range');
+  expect(request).not.toHaveBeenCalled();
+  const malformed = await runToolContract(searchSittings, { chamber: 'BR' });
+  expect(malformed.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.SerializationError, data: { reason: 'upstream_contract' } },
+  });
+  expect(contentText(malformed)).toContain('retain the request ID');
+});
+
+it('classifies a malformed upstream sitting URL as an incompatible response', async () => {
+  const malformed = row('XXVIII', 101, '2025-10-20');
+  malformed[1] = '/gegenstand/NRSITZ/101';
+  stubParliament((url) =>
+    url.pathname === '/robots.txt' ? robots() : Response.json(envelope([malformed])),
+  );
+  const result = await runToolContract(searchSittings, {});
+  expect(result.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.SerializationError, data: { reason: 'upstream_contract' } },
+  });
+  expect(contentText(result)).toContain('retain the request ID');
+});
