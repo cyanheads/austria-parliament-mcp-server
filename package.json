@@ -48,9 +48,17 @@
     "mcp",
     "mcp-server",
     "model-context-protocol",
+    "ai-agents",
+    "ai-tools",
+    "typescript",
+    "cyanheads",
+    "bun",
+    "stdio",
+    "streamable-http",
     "austria",
     "parliament",
-    "legislation"
+    "legislation",
+    "open-data"
   ],
   "author": "Casey Hand <casey@caseyjhand.com> (https://caseyjhand.com)",
   "repository": {

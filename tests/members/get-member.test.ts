@@ -40,7 +40,17 @@ it('projects licensed person fields and orders speeches by recorded position acr
           'N',
           'XXVIII',
           sitting,
-          '<a href="/gegenstand/XXVIII/J/77">Excluded enquiry title</a>',
+          '<a href="/gegenstand/XXVIII/J/77">Second synthetic subject</a>',
+          '1.12.2025',
+          `<a href="${protocol}#RN/129">Protocol</a>`,
+          '',
+          802,
+        ],
+        [
+          'N',
+          'XXVIII',
+          sitting,
+          'Musterprojekt Glockenblume (77/ABM)',
           '1.12.2025',
           `<a href="${protocol}#RN/130">Protocol</a>`,
           '',
@@ -79,7 +89,7 @@ it('projects licensed person fields and orders speeches by recorded position acr
     },
     mandates: [{ period: 'XXVIII.', from: '2024-10-24', to: null, active: null }],
     speeches: {
-      count: 3,
+      count: 4,
       next_page: 2,
       items: [
         { chamber: 'BR', video_url: null, date: '2025-12-02' },
@@ -100,14 +110,17 @@ it('projects licensed person fields and orders speeches by recorded position acr
     has_more: false,
     speeches: {
       next_page: null,
-      items: [{ agenda_label: null, protocol_url: `${origin + protocol}#RN/130` }],
+      items: [
+        { agenda_label: null, protocol_url: `${origin + protocol}#RN/129` },
+        { agenda_label: null, protocol_url: `${origin + protocol}#RN/130` },
+      ],
     },
   });
   expect(contentText(second)).toContain('#RN/130>)');
-  expect(JSON.stringify(second)).not.toContain('Excluded enquiry title');
+  expect(JSON.stringify(second)).not.toMatch(/Musterprojekt Glockenblume|Second synthetic subject/);
   const tail = await runToolContract(getMember, { ...input, page: 3, limit: 101 });
   expect(tail.structuredContent).toMatchObject({
-    speeches: { count: 3, items: [], limit: 100, next_page: null },
+    speeches: { count: 4, items: [], limit: 100, next_page: null },
   });
   expect(contentText(tail)).toContain('clamped to 100');
   expect(request).toHaveBeenCalledTimes(3);

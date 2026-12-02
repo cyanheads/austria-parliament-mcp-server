@@ -193,7 +193,7 @@ const stage = z
       .describe('Speeches listed in the stage.'),
   })
   .describe('One ordered procedural stage.');
-export const detailSchema = z.object({
+const itemIdentity = {
   id: z.string().describe('Canonical Parliament item ID.'),
   citation: z.string().describe('Official Parliament citation.'),
   chamber,
@@ -201,6 +201,9 @@ export const detailSchema = z.object({
   type: z.string().describe('Friendly item family.'),
   subtype: z.string().describe('Source DOKTYP code.'),
   subtype_label: nullableText.describe('German subtype label.'),
+};
+
+const historySections = z.object({
   title: nullableText.describe('Licensed item title, when available.'),
   description: nullableText.describe('Licensed item description, when available.'),
   entry_date: nullableDate.describe('Austrian calendar filing date.'),
@@ -333,6 +336,11 @@ export const detailSchema = z.object({
     .nullable()
     .describe('Answer metadata from an explicit written-question history link.'),
 });
+
+const detailSchema = z.object({ ...itemIdentity, ...historySections.shape });
+
+/** Public selector for history payload fields. Identity is always included. */
+export const itemHistoryField = historySections.keyof().describe('One optional history field.');
 
 export const itemHistoryOutput = z.object({
   ...detailSchema.partial().shape,

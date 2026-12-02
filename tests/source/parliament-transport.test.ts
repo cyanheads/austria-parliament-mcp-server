@@ -7,6 +7,85 @@ import { origin } from './fixtures.js';
 const url = new URL('/fixture', origin);
 const denyRedirect = () => false;
 
+it('cancels a decoded response stream after it crosses 64 MiB', async () => {
+  const chunk = new Uint8Array(1024 * 1024).fill(65);
+  let chunks = 0;
+  const cancelled = vi.fn();
+  const response = new Response(
+    new ReadableStream(
+      {
+        pull(controller) {
+          if (chunks++ < 65) controller.enqueue(chunk);
+          else controller.close();
+        },
+        cancel: cancelled,
+      },
+      { highWaterMark: 0 },
+    ),
+    { headers: { 'content-type': 'text/html', 'content-length': '100' } },
+  );
+  const request = vi.fn<typeof fetch>().mockResolvedValueOnce(response);
+  const result = await new ParliamentTransport(request)
+    .read(url, undefined, 0, new AbortController().signal, denyRedirect)
+    .then(
+      () => null,
+      (error: unknown) => error,
+    );
+  expect(result).toMatchObject({
+    code: JsonRpcErrorCode.SerializationError,
+    message: 'Parliament returned a response larger than 64 MiB.',
+    data: { reason: 'upstream_contract' },
+  });
+  expect(chunks).toBe(65);
+  expect(cancelled).toHaveBeenCalledOnce();
+  expect(request).toHaveBeenCalledOnce();
+});
+
+it('accepts a decoded response exactly at the ingress limit', async () => {
+  const chunk = new Uint8Array(1024 * 1024).fill(65);
+  let chunks = 0;
+  const response = new Response(
+    new ReadableStream({
+      pull(controller) {
+        if (chunks++ < 64) controller.enqueue(chunk);
+        else controller.close();
+      },
+    }),
+  );
+  const { text } = await new ParliamentTransport(async () => response).read(
+    url,
+    undefined,
+    0,
+    new AbortController().signal,
+    denyRedirect,
+  );
+  expect(text.length).toBe(64 * 1024 * 1024);
+  expect(text.at(-1)).toBe('A');
+});
+
+it('decodes UTF-8 across chunks, strips a split BOM, and replaces incomplete characters', async () => {
+  const response = new Response(
+    new ReadableStream({
+      start(controller) {
+        controller.enqueue(Uint8Array.of(0xef));
+        controller.enqueue(Uint8Array.of(0xbb, 0xbf, 0xc3));
+        controller.enqueue(Uint8Array.of(0xb6, 0xe2));
+        controller.close();
+      },
+    }),
+    { headers: { 'content-type': 'text/html; charset=iso-8859-1' } },
+  );
+  await expect(
+    new ParliamentTransport(async () => response).read(
+      url,
+      undefined,
+      0,
+      new AbortController().signal,
+      denyRedirect,
+    ),
+  ).resolves.toMatchObject({ text: 'ö�' });
+});
+
 function timerBackedTimeout(ms: number) {
   const controller = new AbortController();
   setTimeout(() => controller.abort(new DOMException('Timer expired', 'TimeoutError')), ms);

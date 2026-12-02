@@ -4,6 +4,11 @@ import { forbidden } from '@cyanheads/mcp-ts-core/errors';
 import { load } from 'cheerio';
 import { absoluteUrl, isoDate, ORIGIN, textOf } from '../common.js';
 import { itemTypes } from '../reference-data.js';
+import {
+  containsRestrictedLabel,
+  restrictedCitation,
+  restrictedTarget,
+} from '../restricted-record.js';
 import { type Delistings, getSource } from '../source.js';
 import {
   type History,
@@ -18,8 +23,6 @@ import {
   type Chamber,
   familyOf,
   type ItemSelector,
-  isAnswer,
-  isQuestionOrAnswer,
   itemPath,
   primaryCitation,
   type ResolvedItem,
@@ -39,10 +42,6 @@ const source = (url: string) => ({
   attribution: 'Parlament Österreich, CC BY 4.0',
   changes: 'Normalized history fields with licensed excerpts only.',
 });
-const answerCitation = /^(\d+)\/AB(?:PR|M)?(?:-BR)?(?:\/\d{2,4})?$/;
-const statementPath = /\/(?:gegenstand|dokument)\/[^/]+\/SN[^/]*(?:\/|$)/i;
-const restrictedText =
-  /\b(?:Schriftliche (?:Anfrage|Beantwortung)|Anfragebeantwortung|Stellungnahme)\b|\b[1-9]\d*\/(?:J(?:PR)?|AB(?:PR|M)?)(?:-BR)?\b/i;
 
 function rawLinks(html: string): { href: string; label: string }[] {
   const $ = load(html, {}, false);
@@ -63,12 +62,7 @@ function legalText(value: string | null | undefined, projection: Projection): st
     const href = absoluteUrl($(anchor).attr('href') ?? '');
     if (!href) continue;
     const path = new URL(href).pathname;
-    if (
-      statementPath.test(path) ||
-      isQuestionOrAnswer(path) ||
-      /\/gegenstand\/[^/]+\/ME\//.test(path)
-    )
-      return null;
+    if (restrictedTarget(href) || /\/gegenstand\/[^/]+\/ME\//.test(path)) return null;
   }
   $('br').replaceWith('\n');
   $('li,p,tr,div').append('\n');
@@ -78,7 +72,7 @@ function legalText(value: string | null | undefined, projection: Projection): st
     .map((line) => line.replace(/[\t\r ]+/g, ' ').trim())
     .filter(Boolean)
     .join('\n');
-  if (!text || restrictedText.test(text)) return null;
+  if (!text || containsRestrictedLabel(text) || /\bStellungnahme\b/iu.test(text)) return null;
   const folded = text.toLocaleLowerCase('de-AT');
   for (const blocked of projection.excluded) if (folded.includes(blocked)) return null;
   return (
@@ -215,12 +209,16 @@ function stages(
       if (!url) return [];
       const parsed = new URL(url);
       const type = linkKind(parsed.pathname);
-      if (statementPath.test(parsed.pathname)) return [];
-      if (question && type !== 'sitting' && !(type === 'item' && isAnswer(parsed.pathname)))
+      const restricted = restrictedTarget(url);
+      if (restricted?.family === 'statement') return [];
+      if (question && type !== 'sitting' && !(type === 'item' && restricted?.family === 'answer'))
         return [];
-      if (isQuestionOrAnswer(parsed.pathname) && type !== 'item') return [];
-      const title =
-        isQuestionOrAnswer(parsed.pathname) || /\/ME\//.test(parsed.pathname)
+      if (restricted && !restricted.citation) return [];
+      const title = restricted
+        ? restrictedCitation(label)?.canonical === restricted.citation
+          ? label
+          : restricted.citation
+        : /\/ME\//.test(parsed.pathname)
           ? safeCitation(label)
             ? label
             : 'Parliamentary reference'
@@ -241,7 +239,7 @@ function stages(
     }
     return {
       phase,
-      date: stage.date ? isoDate(stage.date) : null,
+      date: isoDate(stage.date),
       text,
       kind,
       priority: stage.priority ?? null,
@@ -264,11 +262,13 @@ function relatedItems(history: History, projection: Projection): Related[] {
     const full = absoluteUrl(href);
     if (!full || new URL(full).origin !== ORIGIN) return;
     const path = itemPath(new URL(full).pathname);
-    if (!path || statementPath.test(path) || /\/(?:NR|BR)SITZ\//.test(path)) return;
-    const restricted = isQuestionOrAnswer(path) || /\/ME\//.test(path);
+    if (!path || /\/(?:NR|BR)SITZ\//.test(path)) return;
+    const target = restrictedTarget(path);
+    if (target?.family === 'statement') return;
+    const restricted = target || /\/ME\//.test(path);
     const existing = related.get(path);
     const safeRelationship =
-      restricted && isAnswer(path) ? 'Beantwortung' : legalText(relationship, projection);
+      target?.family === 'answer' ? 'Beantwortung' : legalText(relationship, projection);
     const relationships = [
       ...new Set([
         ...(existing?.relationships ?? []),
@@ -278,7 +278,13 @@ function relatedItems(history: History, projection: Projection): Related[] {
     related.set(path, {
       id: path.slice('/gegenstand/'.length),
       url: safeUrl(ORIGIN + path, projection.policy),
-      citation: citation && safeCitation(citation) ? citation : (existing?.citation ?? null),
+      citation: target
+        ? citation && restrictedCitation(citation)?.canonical === target.citation
+          ? citation
+          : (existing?.citation ?? target.citation)
+        : citation && safeCitation(citation)
+          ? citation
+          : (existing?.citation ?? null),
       title: restricted ? null : (legalText(subject, projection) ?? existing?.title ?? null),
       relationships,
     });
@@ -307,19 +313,21 @@ function answer(history: History, projection: Projection): ItemDetail['answer'] 
     if (!stage.text || !/^Schriftliche Beantwortung\b/i.test(textOf(stage.text))) continue;
     for (const { href, label } of rawLinks(stage.text)) {
       const path = itemPath(href);
-      if (!path || !isAnswer(path)) continue;
+      const target = path ? restrictedTarget(path) : null;
+      if (!path || target?.family !== 'answer') continue;
       const reference = history.reference?.find(
         (entry) =>
           entry.url &&
           itemPath(entry.url) === path &&
           entry.zitation &&
-          answerCitation.test(entry.zitation),
+          restrictedCitation(entry.zitation)?.canonical === target.citation,
       );
-      const citation = answerCitation.test(label) ? label : reference?.zitation;
-      if (!citation || answerCitation.exec(citation)?.[1] !== path.split('/').at(-1)) continue;
+      const citation =
+        restrictedCitation(label)?.canonical === target.citation ? label : reference?.zitation;
+      if (!citation) continue;
       return {
         citation,
-        date: stage.date ? isoDate(stage.date) : null,
+        date: isoDate(stage.date),
         url: safeUrl(ORIGIN + path, projection.policy),
       };
     }
@@ -381,8 +389,8 @@ function historyDetail(history: History, resolved: ResolvedItem, policy: Delisti
   }
   for (const ref of history.reference ?? []) {
     if (
-      (ref.url && (isQuestionOrAnswer(ref.url) || statementPath.test(ref.url))) ||
-      (ref.zitation && isQuestionOrAnswer(ref.zitation))
+      (ref.url && restrictedTarget(ref.url)) ||
+      (ref.zitation && restrictedCitation(ref.zitation))
     )
       exclude(ref.subject);
   }
@@ -441,8 +449,8 @@ function historyDetail(history: History, resolved: ResolvedItem, policy: Delisti
       : (legalText(history.type, projection) ?? subtype.label),
     title: question ? null : legalText(history.title, projection),
     description: question ? null : legalText(history.description, projection),
-    entry_date: history.einlangen ? isoDate(history.einlangen) : null,
-    deadline: question ? (deadline ? isoDate(deadline) : null) : null,
+    entry_date: isoDate(history.einlangen),
+    deadline: question ? isoDate(deadline) : null,
     status:
       question || !history.status
         ? null
@@ -457,7 +465,7 @@ function historyDetail(history: History, resolved: ResolvedItem, policy: Delisti
             title: legalText(history.shortinfo.titel, projection),
             part_one: legalText(history.shortinfo.teil1, projection),
             part_two: legalText(history.shortinfo.teil2, projection),
-            date: history.shortinfo.stand ? isoDate(history.shortinfo.stand) : null,
+            date: isoDate(history.shortinfo.stand),
           },
     phases,
     stages: orderedStages,
@@ -499,7 +507,7 @@ function historyDetail(history: History, resolved: ResolvedItem, policy: Delisti
             title &&
             new URL(url).origin === ORIGIN &&
             /^\/aktuelles\/pk\//.test(new URL(url).pathname)
-            ? [{ url, title, date: entry.date ? isoDate(entry.date) : null }]
+            ? [{ url, title, date: isoDate(entry.date) }]
             : [];
         }),
     votes,

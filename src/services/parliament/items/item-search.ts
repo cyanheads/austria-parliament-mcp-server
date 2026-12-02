@@ -335,7 +335,7 @@ function rowOf(raw: FilterRow, scope: SearchScope) {
     subtype: row.DOKTYP,
     subtype_label: restricted ? subtype.label : row.DOKTYP_LANG ? textOf(row.DOKTYP_LANG) : null,
     title: restricted || !row.PFAD ? null : textOf(row.PFAD),
-    entry_date: row.DATUM_VON ? isoDate(row.DATUM_VON) : null,
+    entry_date: isoDate(row.DATUM_VON),
     status: { code: status, label: statusLabel },
     phase: row.PHASEN_BIS == null ? null : String(row.PHASEN_BIS),
     topics: list(raw.THEMEN),

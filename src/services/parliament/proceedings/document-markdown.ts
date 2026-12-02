@@ -3,9 +3,9 @@ import { serializationError } from '@cyanheads/mcp-ts-core/errors';
 import { escapeMarkdownInline, markdownLink } from '@cyanheads/mcp-ts-core/utils';
 import { type Cheerio, load } from 'cheerio';
 import { ORIGIN } from '../common.js';
+import { containsRestrictedLabel, restrictedTarget } from '../restricted-record.js';
 import type { Delistings } from '../source.js';
 import { isLicensedDocumentPath } from './document-path.js';
-import { restrictedProceedings, statementProceedings } from './sitting-record.js';
 
 /** UTF-8 threshold for an outline and target for sections. An indivisible formatted block may exceed it. */
 export const DOCUMENT_MAX_BYTES = 40_000;
@@ -37,7 +37,7 @@ function safeHref(href: string, url: string, policy: Delistings) {
 }
 
 const headingSelector = 'h1,h2,h3,h4,h5,h6,p[class*="Überschrift"]';
-const restrictedBlock = 'p,li,tr,dt,dd,h1,h2,h3,h4,h5,h6';
+const restrictedBlock = 'p,li,tr,dt,dd,h1,h2,h3,h4,h5,h6,figcaption,pre';
 
 interface MarkdownBlock {
   label?: string | undefined;
@@ -70,7 +70,7 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
   $('a[href]').each((_index, node) => {
     const anchor = $(node);
     const href = anchor.attr('href') ?? '';
-    if (!restrictedProceedings.test(href) && !statementProceedings.test(href)) return;
+    if (!restrictedTarget(href, url)) return;
     // These blocks can repeat the hidden subject in prose outside the link itself.
     const block = anchor.closest(restrictedBlock);
     if (block.length) block.remove();
@@ -81,10 +81,7 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
     }
   });
   $(restrictedBlock)
-    .filter(
-      (_, node) =>
-        restrictedProceedings.test($(node).text()) || statementProceedings.test($(node).text()),
-    )
+    .filter((_, node) => containsRestrictedLabel($(node).text()))
     .remove();
 
   function inline(node: AnyNode): string {
@@ -133,10 +130,13 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
         .join('')
         .replace(/\s+/gu, ' ')
         .trim();
-      if (plainText) blocks.push({ text: escapeMarkdownInline(plainText), plainText });
+      if (plainText && !containsRestrictedLabel(plainText))
+        blocks.push({ text: escapeMarkdownInline(plainText), plainText });
       return;
     }
-    add(nodes.map(inline).join(''));
+    if (!containsRestrictedLabel(nodes.map((node) => $(node).text()).join(''))) {
+      add(nodes.map(inline).join(''));
+    }
   }
 
   function walk(parent: Cheerio<AnyNode>) {
@@ -158,10 +158,7 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
       const contents = () => element.contents().toArray().map(inline).join('').trim();
       if (rn) {
         const title = element.attr('title')?.trim();
-        const label =
-          title && !restrictedProceedings.test(title) && !statementProceedings.test(title)
-            ? `RN/${rn} ${title}`
-            : `RN/${rn}`;
+        const label = title && !containsRestrictedLabel(title) ? `RN/${rn} ${title}` : `RN/${rn}`;
         add(`### ${escapeMarkdownInline(label)}`, { label, rn });
       } else if (element.is(headingSelector)) {
         const label = element.text().replace(/\s+/gu, ' ').trim();

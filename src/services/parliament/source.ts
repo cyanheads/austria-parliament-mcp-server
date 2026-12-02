@@ -45,12 +45,9 @@ function contract(message: string) {
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
-  } catch (error) {
-    throw serializationError(
-      'Parliament returned invalid JSON.',
-      { reason: 'upstream_contract' },
-      { cause: error },
-    );
+  } catch {
+    // Native JSON parser errors can include excerpts of upstream text.
+    throw contract('Parliament returned invalid JSON.');
   }
 }
 function canonical(path: string) {
@@ -190,23 +187,31 @@ export class ParliamentSource {
     const policy = await this.delistings(signal);
     if (policy.blocked(path))
       throw forbidden('Parliament has delisted this record.', { reason: 'delisted' });
-    return this.#transport.read(url, undefined, document ? 4 * HOUR : HOUR, signal, (next) => {
-      if (
-        next.origin !== ORIGIN ||
-        next.username ||
-        next.password ||
-        next.hash ||
-        next.search !== url.search ||
-        policy.blocked(next.href)
-      )
-        return false;
-      if (!document) return canonical(next.pathname) === canonical(path);
-      return (
-        isLicensedDocumentPath(next.pathname) &&
-        next.pathname.slice(0, next.pathname.lastIndexOf('/')) ===
-          path.slice(0, path.lastIndexOf('/'))
-      );
-    });
+    return this.#transport.read(
+      url,
+      undefined,
+      document ? 4 * HOUR : HOUR,
+      signal,
+      (next) => {
+        if (
+          next.origin !== ORIGIN ||
+          next.username ||
+          next.password ||
+          next.hash ||
+          next.search !== url.search
+        )
+          return false;
+        const sameRecord = document
+          ? isLicensedDocumentPath(next.pathname) &&
+            next.pathname.slice(0, next.pathname.lastIndexOf('/')) ===
+              path.slice(0, path.lastIndexOf('/'))
+          : canonical(next.pathname) === canonical(path);
+        if (sameRecord && policy.blocked(next.href))
+          throw forbidden('Parliament has delisted this record.', { reason: 'delisted' });
+        return sameRecord;
+      },
+      document,
+    );
   }
 
   async page(path: string, signal: AbortSignal): Promise<unknown | null> {
@@ -219,8 +224,6 @@ export class ParliamentSource {
     const res = await this.#readRecord(path, true, signal);
     if (res.status === 404) return null;
     if (res.mime === 'application/pdf') return { kind: 'pdf' };
-    if (res.mime !== 'text/html' && res.mime !== 'application/xhtml+xml')
-      throw contract('Parliament returned an unexpected document format.');
     return { kind: 'html', html: res.text };
   }
 }

@@ -217,7 +217,106 @@ it('projects legislative history with nested stages, votes, speeches, and relate
     expect(contentText(result)).toContain(value);
   for (const unavailable of ['Vertraulicher Inhalt', origin + report, attachment, '/person/8123'])
     expect(JSON.stringify(result)).not.toContain(unavailable);
+
+  const selected = await runToolContract(getItem, {
+    citation: '203 d.B.',
+    period: '28',
+    fields: ['gazette', 'votes'],
+  });
+  expect(selected.isError).not.toBe(true);
+  expect(Object.keys(selected.structuredContent ?? {}).sort()).toEqual([
+    'chamber',
+    'citation',
+    'found',
+    'gazette',
+    'id',
+    'period',
+    'source',
+    'subtype',
+    'subtype_label',
+    'type',
+    'url',
+    'votes',
+  ]);
+  expect(selected.structuredContent).toMatchObject({
+    found: true,
+    id: 'XXVIII/I/203',
+    citation: '203 d.B.',
+    source: { attribution: 'Parlament Österreich, CC BY 4.0' },
+    gazette: [{ url: ris, document_number: 'BGBLA_2025_I_66' }],
+    votes: [
+      { reading: 2, clubs: [{ seats: null }, { seats: null }] },
+      {
+        reading: 3,
+        clubs: [
+          { seats: 51, in_favor: true },
+          { seats: 57, in_favor: false },
+        ],
+      },
+      { chamber: 'BR', clubs: [{ seats: null }, { seats: null }] },
+    ],
+  });
+  for (const value of [
+    '203 d.B.',
+    'CC BY 4.0',
+    'BGBLA_2025_I_66',
+    'https://www.ris.bka.gv.at/',
+    'Dagegen: FPÖ',
+    '51',
+    '57',
+  ])
+    expect(contentText(selected)).toContain(value);
+  for (const value of [
+    'Anna Beispiel',
+    'Vertraulicher Inhalt',
+    'Beschlusstext',
+    'Ausbildung',
+    'RN/130',
+  ])
+    expect(contentText(selected)).not.toContain(value);
 });
+
+it('preserves an empty requested section and a missing history outcome', async () => {
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    if (url.pathname === '/gegenstand/XXVIII/I/204') return new Response(null, { status: 404 });
+    expect(url.pathname).toBe('/gegenstand/XXVIII/I/203');
+    return history(bill);
+  });
+  const sparse = await runToolContract(getItem, { id: 'XXVIII/I/203', fields: ['gazette'] });
+  expect(sparse.structuredContent).toMatchObject({ found: true, gazette: [] });
+  expect(sparse.structuredContent).not.toHaveProperty('votes');
+  expect(contentText(sparse)).toContain('gazette: []');
+  expect(contentText(sparse)).not.toContain('votes');
+
+  const missing = await runToolContract(getItem, { id: 'XXVIII/I/204', fields: ['gazette'] });
+  expect(missing.structuredContent).toEqual({
+    found: false,
+    reason: 'not_found',
+    citation: null,
+    url: `${origin}/gegenstand/XXVIII/I/204`,
+  });
+  expect(contentText(missing)).toContain('not_found');
+  expect(contentText(missing)).not.toContain('gazette');
+});
+
+it.each([{ fields: [] }, { fields: ['unknown'] }])(
+  'rejects empty or unrecognized history fields (%j) at the schema boundary',
+  async ({ fields }) => {
+    const request = stubParliament(() => {
+      throw new Error('Unexpected request');
+    });
+    const result = await runToolContract<Parameters<typeof runToolContract>[0]>(getItem, {
+      id: 'XXVIII/I/203',
+      fields,
+    });
+    expect(result.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams, data: { reason: 'invalid_arguments' } },
+    });
+    expect(contentText(result)).toContain('fields');
+    expect(request).not.toHaveBeenCalled();
+  },
+);
 
 it.each([{ blocked: false }, { blocked: true }])(
   'links only procedural written-answer metadata (%j)',

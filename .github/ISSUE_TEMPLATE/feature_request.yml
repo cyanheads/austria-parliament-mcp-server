@@ -25,8 +25,7 @@ body:
     id: proposed-behavior
     attributes:
       label: Proposed behavior
-      description: Describe the expected behavior or API change. Include example code if possible.
-      render: typescript
+      description: Describe the expected behavior. Include a tool name and example input or a public Parliament link where relevant.
     validations:
       required: true
 

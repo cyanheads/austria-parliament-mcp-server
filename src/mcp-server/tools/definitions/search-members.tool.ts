@@ -48,5 +48,5 @@ export const searchMembers = tool('atparl_search_members', {
     },
   ],
   handler: (input, ctx) => searchMemberRecords(input, ctx.signal),
-  format: (result) => formatRecord(result),
+  format: formatRecord,
 });

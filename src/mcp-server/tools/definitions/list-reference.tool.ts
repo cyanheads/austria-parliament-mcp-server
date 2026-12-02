@@ -10,6 +10,7 @@ import {
   ORIGIN,
   viennaTimestamp,
 } from '../../../services/parliament/common.js';
+import { familyOf } from '../../../services/parliament/items/item-identity.js';
 import {
   CURRENT_PERIOD,
   clubs,
@@ -74,19 +75,6 @@ const entry = z.object({
     .describe('Published formats of the latest committee agenda.'),
 });
 type Entry = z.infer<typeof entry>;
-const groupNames = new Map(
-  Object.entries({
-    RV: 'government_bill',
-    ANTR: 'motion',
-    'ANTR-BR': 'motion',
-    AUB: 'committee_report',
-    'AUB-BR': 'committee_report',
-    BNR: 'resolution',
-    PET: 'petition',
-    J_JPR_M: 'written_question',
-    'J_JPR_M-BR': 'written_question',
-  }),
-);
 const committeeRow = z.object({
   TITLE: z.string(),
   LINK: z.string(),
@@ -224,7 +212,7 @@ export const listReference = tool('atparl_list_reference', {
                 code: sub.doktyp,
                 label: sub.label,
                 chamber: group.chamber,
-                family: groupNames.get(group.vhg),
+                family: familyOf(group.vhg),
                 vhg: group.vhg,
                 path_type: sub.sample.ityp,
                 citation_suffix: sub.sample.citation_suffix,
@@ -286,8 +274,8 @@ export const listReference = tool('atparl_list_reference', {
               });
             const r = parsed.data;
             if (policy.blocked(r.LINK)) continue;
-            const start = r.AUS_VON ? isoDate(r.AUS_VON) : null;
-            const end = r.AUS_BIS ? isoDate(r.AUS_BIS) : null;
+            const start = isoDate(r.AUS_VON);
+            const end = isoDate(r.AUS_BIS);
             if (
               ch === 'BR' &&
               scope &&

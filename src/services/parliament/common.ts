@@ -2,9 +2,11 @@
 import { serializationError } from '@cyanheads/mcp-ts-core/errors';
 import { escapeMarkdownInline, markdownLink } from '@cyanheads/mcp-ts-core/utils';
 import { load } from 'cheerio';
+import { ORIGIN } from './parliament-origin.js';
+import { restrictedCitation, restrictedTarget } from './restricted-record.js';
 import type { Delistings } from './source.js';
 
-export const ORIGIN = 'https://www.parlament.gv.at';
+export { ORIGIN };
 
 export function absoluteUrl(value: string): string | null {
   if (!value.trim()) return null;
@@ -29,22 +31,16 @@ export function linksOf(html: string, policy: Delistings): { label: string; url:
     .flatMap((a) => {
       const url = absoluteUrl($(a).attr('href') ?? '');
       if (!url || policy.blocked(url)) return [];
-      const parsed = new URL(url);
-      const match =
-        parsed.origin === ORIGIN &&
-        /^\/gegenstand\/[^/]+\/(J(?:PR)?(?:-BR)?|AB(?:PR)?(?:-BR)?)\/(\d+)\/?$/i.exec(
-          parsed.pathname,
-        );
-      if (
-        parsed.origin === ORIGIN &&
-        /^\/dokument\/[^/]+\/(?:J(?:PR)?|AB(?:PR)?|SN\w*)(?:-BR)?\//i.test(parsed.pathname)
-      )
-        return [];
+      const restricted = restrictedTarget(url);
+      const label = $(a).text().replace(/\s+/gu, ' ').trim();
+      if (!restricted) return [{ label: label || url, url }];
+      if (restricted.family === 'statement' || !restricted.citation) return [];
       return [
         {
-          label: match
-            ? [match[2], match[1]].join('/')
-            : $(a).text().replace(/\s+/gu, ' ').trim() || url,
+          label:
+            restrictedCitation(label)?.canonical === restricted.citation
+              ? label
+              : restricted.citation,
           url,
         },
       ];
@@ -59,8 +55,10 @@ export function fold(value: string): string {
     .replaceAll('ß', 'ss');
 }
 
-export function isoDate(value: string): string | null {
-  const raw = value.trim();
+/** Normalize a Parliament date, returning null for missing or unrecognized text. */
+export function isoDate(value: string | null | undefined): string | null {
+  const raw = value?.trim();
+  if (!raw) return null;
   const iso = /^(\d{4}-\d\d-\d\d)(?:$|[T ])/.exec(raw);
   if (iso) return iso[1] ?? null;
   const de = /^(\d{1,2})\.(\d{1,2})\.(\d{4})(?:$|[ ,])/.exec(raw);

@@ -4,7 +4,10 @@ import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../../../services/parliament/blank-as-unset.js';
 import { formatRecord } from '../../../services/parliament/common.js';
 import { getItemHistory } from '../../../services/parliament/items/item-history.js';
-import { itemHistoryOutput } from '../../../services/parliament/items/item-history-schema.js';
+import {
+  itemHistoryField,
+  itemHistoryOutput,
+} from '../../../services/parliament/items/item-history-schema.js';
 
 export const getItem = tool('atparl_get_item', {
   description:
@@ -28,6 +31,13 @@ export const getItem = tool('atparl_get_item', {
     ).describe(
       'Required with a Nationalrat citation. Omit for Bundesrat citations, item IDs and URLs.',
     ),
+    fields: z
+      .array(itemHistoryField)
+      .min(1)
+      .optional()
+      .describe(
+        'Return only these history fields alongside item identity and attribution, such as ["gazette", "votes"]. Omit for the full history.',
+      ),
   }),
   output: itemHistoryOutput,
   errors: [
@@ -60,6 +70,15 @@ export const getItem = tool('atparl_get_item', {
       thrownBy: 'service',
     },
   ],
-  handler: (input, ctx) => getItemHistory(input, ctx.signal),
+  async handler({ fields, ...selector }, ctx) {
+    const result = await getItemHistory(selector, ctx.signal);
+    if (fields) {
+      const selected = new Set(fields);
+      for (const field of itemHistoryField.options) {
+        if (!selected.has(field)) delete result[field];
+      }
+    }
+    return result;
+  },
   format: formatRecord,
 });

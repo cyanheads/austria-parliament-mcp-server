@@ -4,14 +4,29 @@
   "version": "0.1.0",
   "description": "Trace Austrian bills, club votes and debates, read plenary records, and look up members via MCP. STDIO or Streamable HTTP.",
   "author": {
-    "name": "Casey Hand",
+    "name": "cyanheads",
     "email": "casey@caseyjhand.com",
-    "url": "https://caseyjhand.com"
+    "url": "https://github.com/cyanheads"
   },
   "homepage": "https://github.com/cyanheads/austria-parliament-mcp-server#readme",
   "repository": "https://github.com/cyanheads/austria-parliament-mcp-server",
   "license": "Apache-2.0",
-  "keywords": ["mcp", "mcp-server", "model-context-protocol", "austria", "parliament", "legislation"],
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "model-context-protocol",
+    "ai-agents",
+    "ai-tools",
+    "typescript",
+    "cyanheads",
+    "bun",
+    "stdio",
+    "streamable-http",
+    "austria",
+    "parliament",
+    "legislation",
+    "open-data"
+  ],
   "mcpServers": {
     "austria-parliament-mcp-server": {
       "command": "npx",

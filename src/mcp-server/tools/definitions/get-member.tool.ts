@@ -88,5 +88,5 @@ export const getMember = tool('atparl_get_member', {
       ctx.signal,
     );
   },
-  format: (result) => formatRecord(result),
+  format: formatRecord,
 });

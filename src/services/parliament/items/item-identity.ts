@@ -2,9 +2,10 @@
 import { JsonRpcErrorCode, McpError, validationError } from '@cyanheads/mcp-ts-core/errors';
 import { absoluteUrl } from '../common.js';
 import { itemTypes, periodCode } from '../reference-data.js';
+import { restrictedFamily } from '../restricted-record.js';
 import type { Delistings } from '../source.js';
 
-export const families = {
+const families = {
   RV: 'government_bill',
   ANTR: 'motion',
   'ANTR-BR': 'motion',
@@ -46,19 +47,6 @@ export function itemPath(url: string): string | null {
       url,
     );
   return match?.[1] ?? null;
-}
-
-export function isQuestionOrAnswer(value: string): boolean {
-  return (
-    /\/(?:J(?:PR|MIN|PRPR)?(?:-BR)?|M(?:-BR)?|AB[A-Z]*(?:-BR)?)(?:\/|\b)/i.test(value) ||
-    /\/(?:gegenstand|dokument)\/[^/]+\/(?:J(?:PR|MIN|PRPR)?(?:-BR)?|M(?:-BR)?|AB[A-Z]*(?:-BR)?)(?:\/|$)/i.test(
-      value,
-    )
-  );
-}
-
-export function isAnswer(value: string): boolean {
-  return /\/(?:AB|ABPR|ABM)(?:-BR)?(?:\/|$)/.test(value);
 }
 
 export function safeUrl(value: string | undefined, policy: Delistings): string | null {
@@ -127,7 +115,9 @@ export function resolveItem(selector: ItemSelector): ResolvedItem {
       )?.sample?.ityp;
     const special =
       (suffix === 'ME' && form === 'slash') ||
-      (isAnswer(`/${suffix}`) && (form === 'slash' || form === 'slash_year'));
+      (suffix &&
+        restrictedFamily(suffix) === 'answer' &&
+        (form === 'slash' || form === 'slash_year'));
     if (!ityp && !special) invalidIdentifier();
     return {
       path: `/gegenstand/${gp}/${ityp ?? suffix}/${parts.number}`,
@@ -146,12 +136,13 @@ export function resolveItem(selector: ItemSelector): ResolvedItem {
       type.chamber === (gp === 'BR' ? 'BR' : 'NR') &&
       type.subtypes.some((subtype) => subtype.sample?.ityp === ityp),
   );
-  if (!matching && ityp !== 'ME' && !isAnswer(`/${ityp}`)) invalidIdentifier();
+  const answer = restrictedFamily(ityp) === 'answer';
+  if (!matching && ityp !== 'ME' && !answer) invalidIdentifier();
   if (ityp === 'ME' && gp === 'BR') invalidIdentifier();
   return {
     path,
     citation: null,
-    mode: ityp === 'ME' ? 'reference' : isAnswer(`/${ityp}`) ? 'excluded' : 'history',
+    mode: ityp === 'ME' ? 'reference' : answer ? 'excluded' : 'history',
     period: gp === 'BR' ? null : gp,
   };
 }

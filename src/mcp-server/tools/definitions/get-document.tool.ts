@@ -1,6 +1,6 @@
 /** src/mcp-server/tools/definitions/get-document.tool.ts — read eligible parliamentary free works. */
 import { tool, z } from '@cyanheads/mcp-ts-core';
-import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode, McpError } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../../../services/parliament/blank-as-unset.js';
 import { formatRecord, ORIGIN } from '../../../services/parliament/common.js';
 import {
@@ -32,7 +32,7 @@ const sectionSchema = z
 /** Read an eligible document, or return navigable section selectors for a long body. */
 export const getDocument = tool('atparl_get_document', {
   description:
-    'Read eligible Austrian parliamentary HTML documents as Markdown. For long documents, choose a section from the returned outline or use a Randnummer (RN) anchor to read a plenary protocol section.',
+    'Read eligible Austrian parliamentary HTML documents as Markdown or confirm that a PDF exists. For long documents, choose a section from the returned outline or use a Randnummer (RN) anchor to read a plenary protocol section.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({
     url: z
@@ -117,14 +117,21 @@ export const getDocument = tool('atparl_get_document', {
     const url = ORIGIN + path;
     const source = {
       url,
-      credit: 'Parlament Österreich, parliamentary free work (converted to Markdown)',
+      credit: 'Parlament Österreich, parliamentary free work',
     };
     const parliament = getSource();
     const policy = await parliament.delistings(ctx.signal);
     if (policy.blocked(url)) return { url, source, found: false, reason: 'delisted' as const };
-    if (/\.pdf$/iu.test(path))
-      return { url, source, found: true, reason: 'format_unavailable' as const };
-    const raw = await parliament.document(path, ctx.signal);
+    const raw = await parliament.document(path, ctx.signal).catch((error: unknown) => {
+      if (
+        error instanceof McpError &&
+        error.code === JsonRpcErrorCode.Forbidden &&
+        error.data?.reason === 'delisted'
+      )
+        return 'delisted' as const;
+      throw error;
+    });
+    if (raw === 'delisted') return { url, source, found: false, reason: 'delisted' as const };
     if (!raw) return { url, source, found: false, reason: 'not_found' as const };
     if (raw.kind === 'pdf')
       return { url, source, found: true, reason: 'format_unavailable' as const };
@@ -132,9 +139,10 @@ export const getDocument = tool('atparl_get_document', {
     const blocks = readDocument(raw.html, url, policy);
     const markdown = blocks.map(({ text }) => text).join('\n\n');
     const size_bytes = markdownSize(markdown);
+    const markdownSource = { url, credit: `${source.credit} (converted to Markdown)` };
     const selected = input.section ?? (rn ? `rn-${rn}` : null);
     if (!selected && size_bytes <= DOCUMENT_MAX_BYTES)
-      return { url, source, found: true, markdown, size_bytes };
+      return { url, source: markdownSource, found: true, markdown, size_bytes };
     const sections = documentSections(blocks, url);
     if (selected) {
       const index = sections.findIndex(({ id }) => id === selected);
@@ -143,7 +151,7 @@ export const getDocument = tool('atparl_get_document', {
       const { markdown: sectionMarkdown, ...entry } = section;
       return {
         url,
-        source,
+        source: markdownSource,
         found: true,
         size_bytes,
         markdown: sectionMarkdown,

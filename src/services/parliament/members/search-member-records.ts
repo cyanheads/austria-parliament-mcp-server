@@ -135,12 +135,8 @@ function parseMember(row: FilterRow) {
   if (typeof attrs === 'string') {
     try {
       attrs = JSON.parse(attrs);
-    } catch (cause) {
-      throw serializationError(
-        'Parliament returned unreadable member attributes.',
-        { reason: 'upstream_contract' },
-        { cause },
-      );
+    } catch {
+      throw contract('Parliament returned unreadable member attributes.');
     }
   }
   const parsed = rawMember.safeParse(attrs);
@@ -166,8 +162,8 @@ function parseMember(row: FilterRow) {
       const parsedChamber = chamberSchema.safeParse(chamber);
       if (!parsedChamber.success)
         throw contract('Parliament returned a mandate with an unknown chamber.');
-      const from = mandate.mandat_von ? isoDate(mandate.mandat_von) : null;
-      const to = mandate.mandat_bis ? isoDate(mandate.mandat_bis) : null;
+      const from = isoDate(mandate.mandat_von);
+      const to = isoDate(mandate.mandat_bis);
       return {
         chamber: parsedChamber.data,
         period: parsedChamber.data === 'BR' ? mandate.gp_text_full_short : mandate.gp_code,

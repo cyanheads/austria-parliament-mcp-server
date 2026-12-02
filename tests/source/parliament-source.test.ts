@@ -1,5 +1,5 @@
 /** @fileoverview Filter envelope and record policy tests with synthetic HTTP responses. */
-import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode, McpError } from '@cyanheads/mcp-ts-core/errors';
 import { expect, it, vi } from 'vitest';
 import { ParliamentSource } from '@/services/parliament/source.js';
 import { filterEnvelope, origin, robots } from './fixtures.js';
@@ -63,6 +63,64 @@ it('accepts an explicitly empty envelope without rows', async () => {
   await expect(
     source.filter(211, {}, { showAll: true }, new AbortController().signal),
   ).resolves.toMatchObject({ count: 0, pages: 0, rows: [] });
+});
+
+it('does not attach a JSON parser error to an invalid response error', async () => {
+  const source = new ParliamentSource(
+    async () =>
+      new Response('fixture response text', { headers: { 'content-type': 'application/json' } }),
+  );
+  await expect(
+    source.filter(211, {}, { showAll: true }, new AbortController().signal),
+  ).rejects.toSatisfy((error: unknown) => {
+    expect(error).toMatchObject({
+      message: 'Parliament returned invalid JSON.',
+      data: { reason: 'upstream_contract' },
+    });
+    return error instanceof McpError && error.cause === undefined;
+  });
+});
+
+it('rechecks intermediate hops of a cached document against newly refreshed delistings', async () => {
+  const now = vi.spyOn(Date, 'now').mockReturnValue(0);
+  try {
+    const directory = '/dokument/XXVIII/NRSITZ/51/';
+    const initial = directory + 'fname_1.html';
+    const intermediate = directory + 'fname_2.html';
+    const final = directory + 'fname_3.html';
+    const request = vi.fn<typeof fetch>(async (input) => {
+      switch (new URL(String(input)).pathname) {
+        case '/robots.txt':
+          return Date.now() === 0 ? robots() : robots(intermediate);
+        case initial:
+          return new Response(null, { status: 302, headers: { location: intermediate } });
+        case intermediate:
+          return new Response(null, { status: 307, headers: { location: final } });
+        default:
+          return new Response('<p>Sitting fixture</p>', {
+            headers: { 'content-type': 'text/html' },
+          });
+      }
+    });
+    const source = new ParliamentSource(request);
+    const signal = new AbortController().signal;
+    await source.delistings(signal);
+    now.mockReturnValue(24 * 3_600_000 - 1);
+    await expect(source.document(initial, signal)).resolves.toMatchObject({ kind: 'html' });
+    now.mockReturnValue(24 * 3_600_000);
+    await expect(source.document(initial, signal)).rejects.toMatchObject({
+      data: { reason: 'delisted' },
+    });
+    expect(request.mock.calls.map(([input]) => new URL(String(input)).pathname)).toEqual([
+      '/robots.txt',
+      initial,
+      intermediate,
+      final,
+      '/robots.txt',
+    ]);
+  } finally {
+    now.mockRestore();
+  }
 });
 
 it('applies policy from every user-agent group to aliases and path boundaries', async () => {

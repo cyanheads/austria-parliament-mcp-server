@@ -320,6 +320,45 @@ it('preserves historical debate parts and full protocols when speech progress is
   expect(contentText(result)).toContain(`](<${origin}${full}>)`);
 });
 
+it('keeps canonical historical answer citations and omits copied agenda subjects', async () => {
+  const id = 'BR/BRSITZ/981';
+  const subject = 'Musterprojekt Glockenblume';
+  const answer = '/gegenstand/BR/ABM-BR/7';
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : Response.json({
+          content: [
+            record(id),
+            {
+              past_debates: [
+                {
+                  ...debate(1, 1, 'TOP 1', []),
+                  text: subject,
+                  agenda: [{ ityp: 'ABM-BR', zitation: '7/ABM-BR/99', text: subject, url: answer }],
+                },
+                { ...debate(2, 1, 'TOP 2', []), text: 'Beantwortung offener Fragen im Ausschuss' },
+              ],
+            },
+            null,
+          ],
+        }),
+  );
+  const result = await runToolContract(getSitting, { chamber: 'BR', number: 981 });
+  expect(result.structuredContent).toMatchObject({
+    agenda: [
+      {
+        title: null,
+        relations: [{ citation: '7/ABM-BR/99', label: '7/ABM-BR/99', url: origin + answer }],
+      },
+      { title: 'Beantwortung offener Fragen im Ausschuss' },
+    ],
+  });
+  expect(contentText(result)).toContain('7/ABM-BR/99');
+  expect(contentText(result)).toContain('Beantwortung offener Fragen im Ausschuss');
+  expect(JSON.stringify(result)).not.toContain(subject);
+});
+
 it('distinguishes a missing record, a delisting, and incompatible raw blocks', async () => {
   const br = '/gegenstand/BR/BRSITZ/';
   const request = stubParliament((url) => {

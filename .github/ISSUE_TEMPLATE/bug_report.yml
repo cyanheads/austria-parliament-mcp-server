@@ -22,11 +22,11 @@ body:
     id: environment
     attributes:
       label: Environment
-      description: "Replace the second row. Server: the version from package.json. mcp-ts-core: the installed version, not the ^ range. Runtime: Bun, Node.js, or Cloudflare Workers, with its version. Transport: stdio, HTTP, or Worker. OS is optional."
+      description: Include the installed server and mcp-ts-core versions, your runtime and version, and the transport (stdio or HTTP). OS is optional.
       value: |
         | Server | mcp-ts-core | Runtime | Transport | OS |
         |---|---|---|---|---|
-        | 0.1.0 | 0.x.y | Bun 1.4.x | stdio | macOS 15.x |
+        | | | | | |
     validations:
       required: true
 
@@ -44,8 +44,8 @@ body:
       label: Steps to reproduce
       description: Exact inputs, tool calls, or sequence of actions to trigger the bug.
       placeholder: |
-        1. Call `tool_name` with input: `{ "key": "value" }`
-        2. Observe error / wrong output
+        1. Call `atparl_get_item` with `{ "id": "XXVIII/I/203" }`.
+        2. Describe the unexpected result.
     validations:
       required: true
 

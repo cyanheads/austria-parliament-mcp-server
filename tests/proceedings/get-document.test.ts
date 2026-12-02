@@ -34,6 +34,8 @@ it('preserves a whole speech and its line breaks while removing restricted or ac
       <p><em>(Beifall.)</em> <a href="${blocked}">Name weiterhin sichtbar</a></p>
       <p><a href="javascript:void(0)">Ohne aktiven Link</a></p>
       <p><a href="/dokument/XXVIII/J/2/fname_303.html">ExcludedSubject</a> ExcludedCopy</p>
+      <p><a href="/dokument/XXVIII/ABM/8/fname_304.html">Musterprojekt Glockenblume</a></p>
+      <p>Die Beantwortung erfolgt im Ausschuss.</p>
       <p class="attached-question">QuestionAttachment</p>
       <div aria-hidden="true">HiddenLeak</div>
       <script>ScriptLeak</script>
@@ -46,6 +48,7 @@ it('preserves a whole speech and its line breaks while removing restricted or ac
     `**[Eva Meier](<${origin}${allowed}>)**: Erster Satz.  \nZweiter Satz.`,
     '*(Beifall.)* Name weiterhin sichtbar',
     'Ohne aktiven Link',
+    'Die Beantwortung erfolgt im Ausschuss.',
     'Präsidium: Ende der Rede.',
   ].join('\n\n');
   expect(result.structuredContent).toMatchObject({
@@ -53,9 +56,10 @@ it('preserves a whole speech and its line breaks while removing restricted or ac
     url: origin + protocol,
     markdown,
     size_bytes: Buffer.byteLength(markdown),
-    source: { url: origin + protocol, credit: expect.stringContaining('parliamentary free work') },
+    source: { url: origin + protocol, credit: expect.stringContaining('converted to Markdown') },
   });
   expect(contentText(result)).toContain(markdown);
+  expect(contentText(result)).toContain('converted to Markdown');
   expect(contentText(result)).not.toMatch(
     /HeaderLeak|NavLeak|HiddenLeak|ScriptLeak|Excluded|QuestionAttachment|javascript:/,
   );
@@ -74,6 +78,7 @@ it('returns a multi-RN outline and resolves later sections by ID, path suffix, o
   const overview = await runToolContract(getDocument, { url: protocol });
   const markdown = `### RN/42.2 Fortsetzung\n\n${middle}`;
   expect(overview.structuredContent).toMatchObject({
+    source: { credit: 'Parlament Österreich, parliamentary free work' },
     outline: [
       { id: 'rn-9', label: 'RN/9 Beginn', rn: '9', url: `${origin + protocol}#9` },
       {
@@ -87,6 +92,7 @@ it('returns a multi-RN outline and resolves later sections by ID, path suffix, o
     ],
   });
   expect(contentText(overview)).toContain('Use a section ID from the outline');
+  expect(contentText(overview)).not.toContain('converted to Markdown');
   expect(contentText(overview)).toContain(`](<${origin}${protocol}#42.2>)`);
   for (const input of [
     { url: protocol, section: 'rn-42.2' },
@@ -98,8 +104,10 @@ it('returns a multi-RN outline and resolves later sections by ID, path suffix, o
       section: { id: 'rn-42.2', rn: '42.2' },
       markdown,
       next_section: 'rn-130',
+      source: { credit: 'Parlament Österreich, parliamentary free work (converted to Markdown)' },
     });
     expect(contentText(selected)).toContain(markdown);
+    expect(contentText(selected)).toContain('converted to Markdown');
     expect(contentText(selected)).toContain('rn-130');
   }
   const last = await runToolContract(getDocument, { url: `${protocol}#130` });
@@ -195,14 +203,16 @@ it('keeps an oversized RN heading, emphasized link, and code fence intact in sel
 });
 
 it('reports direct PDF, delisted, missing, incompatible, and forbidden documents distinctly', async () => {
-  const pdf = document.replace('.html', '.pdf');
+  const pdf = '/dokument/XXVIII/NRSITZ/44/TO_16447534.pdf';
+  const missingPdf = '/dokument/XXVIII/NRSITZ/44/TO_99999999.pdf';
   const delisted = document.replace('702', '703');
   const incompatible = document.replace('702', '704');
   const negotiatedPdf = document.replace('702', '705');
   const request = stubParliament((url) => {
     if (url.pathname === '/robots.txt') return robots(delisted);
-    if (url.pathname === document) return new Response(null, { status: 404 });
-    if (url.pathname === negotiatedPdf)
+    if (url.pathname === document || url.pathname === missingPdf)
+      return new Response(null, { status: 404 });
+    if (url.pathname === pdf || url.pathname === negotiatedPdf)
       return new Response(null, {
         headers: { 'Content-Type': 'application/pdf' },
       });
@@ -229,6 +239,7 @@ it('reports direct PDF, delisted, missing, incompatible, and forbidden documents
   expect(contentText(conflict)).toContain('at most one selector');
   expect(request).not.toHaveBeenCalled();
   for (const [url, found, reason] of [
+    [missingPdf, false, 'not_found'],
     [pdf, true, 'format_unavailable'],
     [delisted, false, 'delisted'],
     [document, false, 'not_found'],
@@ -239,10 +250,12 @@ it('reports direct PDF, delisted, missing, incompatible, and forbidden documents
       found,
       reason,
       url: origin + url,
-      source: { url: origin + url },
+      source: { url: origin + url, credit: 'Parlament Österreich, parliamentary free work' },
     });
     expect(contentText(result)).toContain(reason);
     expect(contentText(result)).toContain(`](<${origin}${url}>)`);
+    expect(contentText(result)).not.toContain('converted to Markdown');
+    expect(result.structuredContent).not.toHaveProperty('markdown');
   }
   const bad = await runToolContract(getDocument, { url: incompatible });
   expect(bad.structuredContent).toMatchObject({
@@ -252,7 +265,7 @@ it('reports direct PDF, delisted, missing, incompatible, and forbidden documents
     },
   });
   expect(contentText(bad)).toContain('retain the request ID');
-  expect(request).toHaveBeenCalledTimes(4);
+  expect(request).toHaveBeenCalledTimes(6);
 });
 
 it('passes caller cancellation through the in-flight document fetch', async () => {
@@ -280,4 +293,86 @@ it('passes caller cancellation through the in-flight document fetch', async () =
   });
   expect(contentText(result)).toContain(cancelled.message);
   expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('reports a delisted redirect as a withdrawn document on both response surfaces', async () => {
+  const withdrawn = document.replace('702', '706');
+  const request = stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots(withdrawn);
+    expect(url.pathname).toBe(document);
+    return new Response(null, { status: 302, headers: { location: withdrawn } });
+  });
+  const result = await runToolContract(getDocument, { url: document });
+  expect(result.structuredContent).toMatchObject({
+    url: origin + document,
+    found: false,
+    reason: 'delisted',
+  });
+  expect(contentText(result)).toContain('delisted');
+  expect(contentText(result)).toContain(origin + document);
+  expect(contentText(result)).not.toContain(withdrawn);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('reports the ingress limit on both response surfaces', async () => {
+  const chunk = new Uint8Array(1024 * 1024).fill(65);
+  let delivered = 0;
+  const cancel = vi.fn();
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    const body = new ReadableStream(
+      {
+        pull(controller) {
+          if (delivered++ < 65) controller.enqueue(chunk);
+          else controller.close();
+        },
+        cancel,
+      },
+      { highWaterMark: 0 },
+    );
+    return new Response(body, { headers: { 'content-type': 'text/html' } });
+  });
+  const result = await runToolContract(getDocument, { url: document });
+  const message = 'Parliament returned a response larger than 64 MiB.';
+  expect(result.structuredContent).toMatchObject({
+    error: {
+      code: JsonRpcErrorCode.SerializationError,
+      message,
+      data: { reason: 'upstream_contract' },
+    },
+  });
+  expect(contentText(result)).toContain(message);
+  expect(contentText(result)).toContain('retain the request ID');
+  expect(cancel).toHaveBeenCalledOnce();
+});
+
+it.each([
+  [200, 'application/pdf', 'format_unavailable'],
+  [404, 'application/pdf', 'not_found'],
+  [200, 'application/octet-stream', 'upstream_contract'],
+] as const)('cancels an unread HTTP %s %s body', async (status, mime, reason) => {
+  const pull = vi.fn((controller: ReadableStreamDefaultController<Uint8Array>) => {
+    controller.enqueue(Uint8Array.of(65));
+    controller.close();
+  });
+  const cancel = vi.fn();
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    return new Response(new ReadableStream({ pull, cancel }, { highWaterMark: 0 }), {
+      status,
+      headers: { 'content-type': mime },
+    });
+  });
+  const result = await runToolContract(getDocument, { url: document });
+  if (reason === 'upstream_contract') {
+    expect(result.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.SerializationError, data: { reason } },
+    });
+    expect(contentText(result)).toContain('unexpected document format');
+  } else {
+    expect(result.structuredContent).toMatchObject({ found: status === 200, reason });
+    expect(contentText(result)).toContain(reason);
+  }
+  expect(pull).not.toHaveBeenCalled();
+  expect(cancel).toHaveBeenCalledOnce();
 });

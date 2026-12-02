@@ -1,6 +1,14 @@
 /** @fileoverview Bounded, cancellable reads from Parliament with short-lived response caching. */
 import { setTimeout as delay } from 'node:timers/promises';
-import { McpError, rateLimited, serviceUnavailable, timeout } from '@cyanheads/mcp-ts-core/errors';
+import {
+  McpError,
+  rateLimited,
+  serializationError,
+  serviceUnavailable,
+  timeout,
+} from '@cyanheads/mcp-ts-core/errors';
+
+const MAX_RESPONSE_BYTES = 64 * 1024 * 1024;
 
 export interface SourceResponse {
   mime: string;
@@ -8,12 +16,52 @@ export interface SourceResponse {
   text: string;
 }
 type Waiter = { resume(): void };
+type CachedResponse = {
+  until: number;
+  response: SourceResponse;
+  bytes: number;
+  redirects: string[];
+};
+
+/** Fetch exposes decompressed bytes. Count those bytes before passing each chunk to the decoder. */
+async function readText(body: ReadableStream<Uint8Array> | null, signal: AbortSignal) {
+  if (!body) return '';
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  const chunks: string[] = [];
+  let bytes = 0;
+  try {
+    for (;;) {
+      signal.throwIfAborted();
+      const { done, value } = await reader.read();
+      signal.throwIfAborted();
+      if (done) break;
+      bytes += value.byteLength;
+      if (bytes > MAX_RESPONSE_BYTES) {
+        await reader.cancel();
+        throw serializationError('Parliament returned a response larger than 64 MiB.', {
+          reason: 'upstream_contract',
+        });
+      }
+      chunks.push(decoder.decode(value, { stream: true }));
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  chunks.push(decoder.decode());
+  return chunks.join('');
+}
+
+function checkRedirect(next: URL, redirect: (next: URL) => boolean) {
+  if (!redirect(next))
+    throw serviceUnavailable('Parliament redirected the request outside its permitted record.');
+}
 
 /** All consumers of the default source share its two request slots. */
 export class ParliamentTransport {
   readonly #fetch: typeof fetch;
   readonly #waiting = new Set<Waiter>();
-  readonly #cache = new Map<string, { until: number; response: SourceResponse; bytes: number }>();
+  readonly #cache = new Map<string, CachedResponse>();
   #bytes = 0;
   #active = 0;
 
@@ -67,11 +115,15 @@ export class ParliamentTransport {
     ttlMs: number,
     caller: AbortSignal,
     redirect: (next: URL) => boolean,
+    document = false,
   ): Promise<SourceResponse> {
     caller.throwIfAborted();
     const key = JSON.stringify([url.href, body]);
     const cached = this.#cache.get(key);
-    if (cached && cached.until > Date.now()) return cached.response;
+    if (cached && cached.until > Date.now()) {
+      for (const next of cached.redirects) checkRedirect(new URL(next), redirect);
+      return cached.response;
+    }
     this.#forget(key);
     const attemptMs = url.searchParams.has('showAll') ? 45_000 : 30_000;
     const deadline = AbortSignal.timeout(attemptMs + 10_000);
@@ -83,6 +135,7 @@ export class ParliamentTransport {
         await this.#acquire(attemptSignal);
         try {
           let destination = url;
+          const redirects: string[] = [];
           for (let hops = 0; ; hops++) {
             const response = await this.#fetch(destination, {
               method: body === undefined ? 'GET' : 'POST',
@@ -100,10 +153,12 @@ export class ParliamentTransport {
               const location = response.headers.get('location');
               const next = location ? URL.parse(location, destination) : null;
               await response.body?.cancel();
-              if (!next || hops >= 3 || !redirect(next))
+              if (!next || hops >= 3)
                 throw serviceUnavailable(
                   'Parliament redirected the request outside its permitted record.',
                 );
+              checkRedirect(next, redirect);
+              redirects.push(next.href);
               destination = next;
               continue;
             }
@@ -126,13 +181,35 @@ export class ParliamentTransport {
             }
             const mime =
               response.headers.get('content-type')?.split(';')[0]?.trim().toLowerCase() ?? '';
-            const text = response.ok && mime !== 'application/pdf' ? await response.text() : '';
-            if (!response.ok || mime === 'application/pdf') await response.body?.cancel();
+            const pdf = mime === 'application/pdf';
+            if (
+              response.ok &&
+              document &&
+              !pdf &&
+              mime !== 'text/html' &&
+              mime !== 'application/xhtml+xml'
+            ) {
+              await response.body?.cancel();
+              throw serializationError('Parliament returned an unexpected document format.', {
+                reason: 'upstream_contract',
+              });
+            }
+            const text = response.ok && !pdf ? await readText(response.body, attemptSignal) : '';
+            if (!response.ok || pdf) await response.body?.cancel();
+            attemptSignal.throwIfAborted();
             const result = { status: response.status, mime, text };
-            const bytes = Buffer.byteLength(text) + Buffer.byteLength(key);
+            const bytes =
+              Buffer.byteLength(text) +
+              Buffer.byteLength(key) +
+              redirects.reduce((size, next) => size + Buffer.byteLength(next), 0);
             if (response.ok && bytes <= 32 * 1024 * 1024) {
               this.#forget(key);
-              this.#cache.set(key, { response: result, until: Date.now() + ttlMs, bytes });
+              this.#cache.set(key, {
+                response: result,
+                until: Date.now() + ttlMs,
+                bytes,
+                redirects,
+              });
               this.#bytes += bytes;
               while (this.#cache.size > 256 || this.#bytes > 32 * 1024 * 1024) {
                 const oldest = this.#cache.keys().next();

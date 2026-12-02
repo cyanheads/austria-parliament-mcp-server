@@ -2,6 +2,7 @@
 import { z } from '@cyanheads/mcp-ts-core';
 import { serializationError } from '@cyanheads/mcp-ts-core/errors';
 import { isoDate, linksOf, ORIGIN, textOf, viennaTimestamp } from '../common.js';
+import { containsRestrictedLabel } from '../restricted-record.js';
 import type { Delistings, ParliamentSource } from '../source.js';
 import { chamberSchema, type speechesSchema } from './member-schemas.js';
 
@@ -20,14 +21,17 @@ const chamberAliases = new Map<string, 'NR' | 'BR'>([
   ['N', 'NR'],
   ['B', 'BR'],
 ]);
-const questionAgenda =
-  /\b(?:[\p{L}-]*anfragen?|[\p{L}-]*anfragebeantwortung(?:en)?|schriftliche\s+beantwortung(?:en)?|fragestunde(?:n)?)\b|\b\d+\/(?:J(?:PR)?|AB(?:PR)?)(?:-BR)?\b|\/(?:J(?:PR)?|AB(?:PR)?)(?:-BR)?\/\d/iu;
 const uncheckedLinks: Delistings = { blocked: () => false };
 
 function agendaLabel(raw: string | null | undefined): string | null {
   if (!raw) return null;
   const label = textOf(raw);
-  return !label || questionAgenda.test(raw) || questionAgenda.test(label) ? null : label;
+  return !label ||
+    containsRestrictedLabel(raw) ||
+    containsRestrictedLabel(label) ||
+    /[\p{L}-]*anfragen?(?![\p{L}\p{N}])/iu.test(label)
+    ? null
+    : label;
 }
 
 function parliamentLink(html: string, route: 'sitzung' | 'dokument' | 'aktuelles/mediathek') {

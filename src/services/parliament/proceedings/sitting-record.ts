@@ -3,12 +3,17 @@ import { z } from '@cyanheads/mcp-ts-core';
 import { serializationError } from '@cyanheads/mcp-ts-core/errors';
 import { absoluteUrl, fold, isoDate, ORIGIN, textOf } from '../common.js';
 import { speechKinds } from '../reference-data.js';
+import {
+  containsRestrictedLabel,
+  restrictedCitation,
+  restrictedFamily,
+  restrictedTarget,
+} from '../restricted-record.js';
 import type { Delistings } from '../source.js';
 import { isLicensedDocumentPath } from './document-path.js';
 import type { sittingPath } from './sitting-path.js';
 
 const linkSchema = z.object({ link: z.string(), type: z.string() });
-const questionCitation = /^\d+\/(?:J(?:PR)?|AB(?:PR)?)(?:-BR)?(?:\/\d{4})?$/iu;
 const groupSchema = z.object({ title: z.string().nullish(), documents: z.array(linkSchema) });
 const recordSchema = z.object({
   title: z.string(),
@@ -86,11 +91,9 @@ const pageSchema = z.object({
   ),
 });
 
-/** Identify restricted question and answer routes, citations, and copied labels. */
-export const restrictedProceedings =
-  /(?:\/(?:J(?:PR)?|AB(?:PR)?)(?:-BR)?(?=\/|\b)|\b(?:schriftlich\w*\s+)?(?:anfrage(?:beantwortung)?|beantwortung|Written Question|Written Answer)\b)/iu;
-/** Identify excluded statement routes and citations. */
-export const statementProceedings = /\/SN[A-Z-]*(?=\/|\b)/iu;
+function restrictedLabel(value: string | null | undefined) {
+  return !!value && (containsRestrictedLabel(value) || containsRestrictedLabel(textOf(value)));
+}
 
 function safeUrl(value: string | null | undefined, policy: Delistings, pathname: RegExp) {
   const url = value && absoluteUrl(value);
@@ -274,13 +277,7 @@ export function projectSitting(
     ...(record.stdocuments ?? []),
     ...(record.documents ?? []),
   ].flatMap((group) => {
-    if (
-      restrictedProceedings.test(group.title ?? '') ||
-      statementProceedings.test(group.title ?? '') ||
-      group.documents.some(
-        ({ link }) => restrictedProceedings.test(link) || statementProceedings.test(link),
-      )
-    )
+    if (restrictedLabel(group.title) || group.documents.some(({ link }) => restrictedTarget(link)))
       return [];
     const links = group.documents.flatMap((document) => {
       const url = safeUrl(document.link, policy, documentPath);
@@ -313,26 +310,34 @@ export function projectSitting(
       unassigned.has(id) || sources.length !== speakers.length || firstMismatch >= 0;
     if (progress.length && hasMismatch)
       notices.push(`Some speech links could not be matched in agenda item ${id}.`);
+    let restricted = restrictedLabel(debate.text) || restrictedLabel(debate.typetext);
     const relations = (debate.agenda ?? []).flatMap((relation) => {
-      const restricted = restrictedProceedings.test(
-        `/${relation.ityp} ${relation.zitation} ${relation.url} ${relation.text}`,
-      );
-      if (statementProceedings.test(`/${relation.ityp} ${relation.url}`)) return [];
-      const rawCitation = relation.zitation ?? null;
-      const citation =
-        restricted && (!rawCitation || !questionCitation.test(rawCitation)) ? null : rawCitation;
+      const target = relation.url ? restrictedTarget(relation.url) : null;
+      const rawCitation = relation.zitation?.trim() ?? null;
+      const parsedCitation = rawCitation ? restrictedCitation(rawCitation) : null;
+      const family = restrictedFamily(relation.ityp);
+      const hasRestrictedReference =
+        family || target || parsedCitation || restrictedLabel(relation.text);
+      if (hasRestrictedReference) restricted = true;
+      if ([family, target?.family, parsedCitation?.family].includes('statement')) return [];
+      const citation = hasRestrictedReference
+        ? parsedCitation && (!target || parsedCitation.canonical === target.citation)
+          ? rawCitation
+          : (target?.citation ?? null)
+        : rawCitation;
       return [
         {
           citation,
-          label: restricted ? (citation ?? 'Anfrage / Beantwortung') : textOf(relation.text),
-          url: safeUrl(relation.url, policy, /^\/gegenstand\//u),
+          label: hasRestrictedReference
+            ? (citation ?? 'Anfrage / Beantwortung')
+            : textOf(relation.text),
+          url:
+            hasRestrictedReference && !target?.citation
+              ? null
+              : safeUrl(relation.url, policy, /^\/gegenstand\//u),
         },
       ];
     });
-    const restricted =
-      (debate.agenda ?? []).some((relation) =>
-        restrictedProceedings.test(`/${relation.ityp} ${relation.url} ${relation.text}`),
-      ) || restrictedProceedings.test(debate.text ?? '');
     return {
       id,
       debate_id: debate.id,
@@ -340,7 +345,8 @@ export function projectSitting(
       order: index + 1,
       top: debate.top ?? null,
       kind: debate.type,
-      kind_label: debate.typetext ? textOf(debate.typetext) : null,
+      kind_label:
+        debate.typetext && !restrictedLabel(debate.typetext) ? textOf(debate.typetext) : null,
       title: restricted || !debate.text ? null : textOf(debate.text),
       start_local: debate.starttime ?? null,
       end_local: debate.endtime ?? null,
@@ -377,8 +383,8 @@ export function projectSitting(
     return url
       ? [
           {
-            title: restrictedProceedings.test(title) ? null : textOf(title),
-            date: published ? isoDate(published) : null,
+            title: restrictedLabel(title) ? null : textOf(title),
+            date: isoDate(published),
             url,
           },
         ]

@@ -1,6 +1,6 @@
 /** @fileoverview Roster selection and pagination through the MCP contract. */
-import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
-import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
+import { JsonRpcErrorCode, McpError } from '@cyanheads/mcp-ts-core/errors';
+import { createMockContext, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, expect, it, vi } from 'vitest';
 import { searchMembers } from '@/mcp-server/tools/definitions/search-members.tool.js';
 import { contentText, filterEnvelope, robots, stubParliament } from '../source/fixtures.js';
@@ -145,10 +145,11 @@ it('intersects Bundesrat mandate dates with the concurrent Nationalrat period', 
 });
 
 it('returns recovery for invalid dimensions and malformed roster rows', async () => {
+  const invalidAttributes = 'fixture member attributes';
   const request = stubParliament((url) =>
     url.pathname === '/robots.txt'
       ? robots()
-      : Response.json(filterEnvelope(['ATTR_JSON'], [['{not-json']])),
+      : Response.json(filterEnvelope(['ATTR_JSON'], [[invalidAttributes]])),
   );
   const invalid = await runToolContract(searchMembers, { club: 'No such club' });
   expect(invalid.structuredContent).toMatchObject({
@@ -167,4 +168,18 @@ it('returns recovery for invalid dimensions and malformed roster rows', async ()
     },
   });
   expect(contentText(malformed)).toContain('retain the request ID');
+  expect(contentText(malformed)).not.toContain(invalidAttributes);
+  expect(JSON.stringify(malformed.structuredContent)).not.toContain(invalidAttributes);
+  await expect(
+    searchMembers.handler(
+      searchMembers.input.parse({ gender: 'M' }),
+      createMockContext({ errors: searchMembers.errors }),
+    ),
+  ).rejects.toSatisfy((error: unknown) => {
+    expect(error).toMatchObject({
+      message: 'Parliament returned unreadable member attributes.',
+      data: { reason: 'upstream_contract' },
+    });
+    return error instanceof McpError && error.cause === undefined;
+  });
 });

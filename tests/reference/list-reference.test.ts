@@ -7,6 +7,15 @@ import { contentText, filterEnvelope, origin, robots, stubParliament } from '../
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('rejects an unrecognized reference selector', async () => {
+  const input = { topic: 'topics' as const, chambers: 'NR' };
+  const result = await runToolContract(listReference, input);
+  expect(result.structuredContent).toMatchObject({
+    error: { data: { reason: 'invalid_arguments' } },
+  });
+  expect(contentText(result)).toContain('chambers');
+});
+
 it('advertises the two Nationalrat resolution subtypes with their verified BS path', async () => {
   const result = await runToolContract(listReference, { topic: 'item_types' });
   expect(result.structuredContent).toMatchObject({
