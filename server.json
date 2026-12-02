@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.cyanheads/austria-parliament-mcp-server",
-  "description": "Trace Austrian bills, club votes and debates, read plenary records, and look up members.",
+  "description": "Trace Austrian Parliament bills through club votes and debates, read protocols, and look up members.",
   "repository": {
     "url": "https://github.com/cyanheads/austria-parliament-mcp-server",
     "source": "github"

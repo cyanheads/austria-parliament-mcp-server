@@ -1,6 +1,6 @@
 # austria-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-02 01:12:23
+Generated on: 2026-12-02 11:12:41
 
 ```text
 austria-parliament-mcp-server/
@@ -135,6 +135,9 @@ austria-parliament-mcp-server/
 │   ├── prune-musl-packages.ts
 │   ├── release-github.ts
 │   └── tree.ts
+├── skills/
+│   └── austria-parliament-guide/
+│       └── SKILL.md
 ├── src/
 │   ├── mcp-server/
 │   │   └── tools/
@@ -152,6 +155,7 @@ austria-parliament-mcp-server/
 │   │       ├── data/
 │   │       │   ├── clubs.json
 │   │       │   ├── item-types.json
+│   │       │   ├── member-clubs.json
 │   │       │   ├── member-dimensions.json
 │   │       │   ├── periods.json
 │   │       │   ├── speech-kinds.json

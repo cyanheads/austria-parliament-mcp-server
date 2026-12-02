@@ -41,8 +41,7 @@ it('advertises the server and serves reference calls over STDIO', async () => {
         name: 'austria-parliament-mcp-server',
         title: 'austria-parliament-mcp-server',
         version: pkg.version,
-        description:
-          'Trace Austrian bills, club votes and debates, read plenary records, and look up members via MCP. STDIO or Streamable HTTP.',
+        description: pkg.description,
       },
     });
     send({ method: 'notifications/initialized' });

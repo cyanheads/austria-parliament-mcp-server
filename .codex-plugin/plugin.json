@@ -1,7 +1,7 @@
 {
   "name": "austria-parliament-mcp-server",
   "version": "0.1.1",
-  "description": "Trace Austrian bills, club votes and debates, read plenary records, and look up members via MCP. STDIO or Streamable HTTP.",
+  "description": "Trace Austrian Parliament bills through club votes and debates, read plenary protocols, and look up members via MCP. STDIO or Streamable HTTP.",
   "author": {
     "name": "cyanheads",
     "email": "casey@caseyjhand.com",
@@ -23,13 +23,15 @@
     "streamable-http",
     "austria",
     "parliament",
+    "nationalrat",
+    "bundesrat",
     "legislation",
     "open-data"
   ],
   "mcpServers": "./.codex-plugin/mcp.json",
   "interface": {
     "displayName": "austria-parliament-mcp-server",
-    "shortDescription": "Trace Austrian bills, club votes and debates, read plenary records, and look up members via MCP. STDIO or Streamable HTTP.",
+    "shortDescription": "Trace Austrian Parliament bills through club votes and debates, read plenary protocols, and look up members via MCP. STDIO or Streamable HTTP.",
     "longDescription": "Research Austria’s National Council and Federal Council using the official Parliament record. Follow legislation from its introduction through club votes, plenary debates, and Federal Law Gazette citations. Read eligible protocol text, look up members and their mandates, and check the source and reuse terms supplied with each result.",
     "developerName": "cyanheads",
     "category": "research",

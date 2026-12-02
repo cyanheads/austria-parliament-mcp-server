@@ -2,7 +2,7 @@
   "name": "@cyanheads/austria-parliament-mcp-server",
   "version": "0.1.1",
   "mcpName": "io.github.cyanheads/austria-parliament-mcp-server",
-  "description": "Trace Austrian bills, club votes and debates, read plenary records, and look up members via MCP. STDIO or Streamable HTTP.",
+  "description": "Trace Austrian Parliament bills through club votes and debates, read plenary protocols, and look up members via MCP. STDIO or Streamable HTTP.",
   "type": "module",
   "main": "dist/index.js",
   "types": "dist/index.d.ts",
@@ -58,6 +58,8 @@
     "streamable-http",
     "austria",
     "parliament",
+    "nationalrat",
+    "bundesrat",
     "legislation",
     "open-data"
   ],
