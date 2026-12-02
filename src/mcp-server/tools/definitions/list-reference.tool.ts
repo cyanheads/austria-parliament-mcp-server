@@ -1,16 +1,17 @@
 /** @fileoverview Reference vocabularies and official committee agendas for both chambers. */
 import { tool, z } from '@cyanheads/mcp-ts-core';
-import { JsonRpcErrorCode, serializationError } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../../../services/parliament/blank-as-unset.js';
 import {
   absoluteUrl,
   formatRecord,
   isoDate,
   linksOf,
-  ORIGIN,
+  upstreamContract,
   viennaTimestamp,
 } from '../../../services/parliament/common.js';
 import { familyOf } from '../../../services/parliament/items/item-identity.js';
+import { ORIGIN } from '../../../services/parliament/parliament-origin.js';
 import {
   CURRENT_PERIOD,
   clubs,
@@ -94,7 +95,7 @@ export const listReference = tool('atparl_list_reference', {
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.object({
     topic: topic.describe(
-      'Choose periods, item_types or topics for item search values, clubs for club and member affiliation values, status_and_phases or speech_kinds to interpret procedural codes, or committees for committee and agenda links.',
+      'Choose periods, item_types or topics for item search values, clubs for club and member affiliation values, status_and_phases for status (atparl_search_items status filter and status.code) and legislative_phase (atparl_get_item phases[].id), speech_kinds for procedural speech codes, or committees for committee and agenda links.',
     ),
     period: blankAsUnset(
       z.union([
@@ -167,7 +168,7 @@ export const listReference = tool('atparl_list_reference', {
       topic: input.topic,
       period,
       chamber: input.chamber ?? null,
-      source: ORIGIN + '/recherchieren/open-data/daten-und-lizenz/index.html',
+      source: `${ORIGIN}/recherchieren/open-data/daten-und-lizenz/index.html`,
       credit: 'Parlament Österreich, CC BY 4.0',
     };
     switch (input.topic) {
@@ -269,9 +270,7 @@ export const listReference = tool('atparl_list_reference', {
           for (const raw of result.rows) {
             const parsed = committeeRow.safeParse(raw);
             if (!parsed.success)
-              throw serializationError('Parliament returned an incomplete committee record.', {
-                reason: 'upstream_contract',
-              });
+              upstreamContract('Parliament returned an incomplete committee record.');
             const r = parsed.data;
             if (policy.blocked(r.LINK)) continue;
             const start = isoDate(r.AUS_VON);

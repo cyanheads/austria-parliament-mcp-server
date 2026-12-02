@@ -84,7 +84,10 @@ it('joins modern speech groups by debate part and corroborates an ordered contin
       ],
     });
   });
-  const result = await runToolContract(getSitting, { url: `/sitzung/${modern}/` });
+  const result = await runToolContract(getSitting, {
+    url: `/sitzung/${modern}/`,
+    include_speakers: true,
+  });
   expect(result.structuredContent).toMatchObject({
     id: modern,
     date: '2025-04-03',
@@ -185,7 +188,10 @@ it('retains the verified prefix but withholds later speech links after a mismatc
           ],
         }),
   );
-  const result = await runToolContract(getSitting, { url: `/gegenstand/${modern}` });
+  const result = await runToolContract(getSitting, {
+    url: `/gegenstand/${modern}`,
+    include_speakers: true,
+  });
   expect(result.structuredContent).toMatchObject({
     agenda: [
       {
@@ -258,7 +264,11 @@ it('joins Bundesrat protocol continuations aggregated under one joint agenda ent
       ],
     });
   });
-  const result = await runToolContract(getSitting, { chamber: 'BR', number: 981 });
+  const result = await runToolContract(getSitting, {
+    chamber: 'BR',
+    number: 981,
+    include_speakers: true,
+  });
   expect(result.structuredContent).toMatchObject({
     id,
     chamber: 'BR',
@@ -305,7 +315,12 @@ it('preserves historical debate parts and full protocols when speech progress is
       ],
     });
   });
-  const result = await runToolContract(getSitting, { chamber: 'NR', number: 66, period: 'XXV' });
+  const result = await runToolContract(getSitting, {
+    chamber: 'NR',
+    number: 66,
+    period: 'XXV',
+    include_speakers: true,
+  });
   expect(result.structuredContent).toMatchObject({
     agenda: [
       { id: '19:1', speakers: [{ name: 'Lia Maier', protocol_url: null, video_url: null }] },
@@ -420,4 +435,109 @@ it('distinguishes a missing record, a delisting, and incompatible raw blocks', a
   });
   expect(contentText(unknownPeriod)).toContain('and retry');
   expect(request).toHaveBeenCalledTimes(4);
+});
+
+it('resolves a bare Bundesrat number on the postwar route', async () => {
+  const id = 'BR/BRSITZ/91';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(url.pathname).toBe(`/gegenstand/${id}`);
+    return Response.json({ content: [record(id), null, null] });
+  });
+  const result = await runToolContract(getSitting, { chamber: 'BR', number: 91 });
+  expect(result.structuredContent).toMatchObject({ id, found: true });
+  expect(contentText(result)).toContain(`id: ${id}`);
+});
+
+it('resolves early Nationalrat and First Republic Bundesrat sitting histories', async () => {
+  const nr = 'XVIII/NRSITZ/8';
+  const br = 'BR1RP/BRSITZ/91';
+  const pdf = `/dokument/${br}/imfname_274812.pdf`;
+  const request = stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots('/sitzung/BR1RP/BRSITZ/92');
+    if (url.pathname === `/gegenstand/${nr}`) {
+      return Response.json({ content: [record(nr), null, null] });
+    }
+    expect(url.pathname + url.search).toBe(`/gegenstand/${br}?json=TRUE`);
+    return Response.json({
+      content: [
+        {
+          ...record(br),
+          nr_gp_code: 'II',
+          einlangen: '1925-07-08T00:00:00',
+          stdocuments: [{ documents: [{ link: pdf, type: 'PDF' }] }],
+        },
+        null,
+        null,
+      ],
+    });
+  });
+  const historicNr = await runToolContract(getSitting, { chamber: 'NR', number: 8, period: 18 });
+  expect(historicNr.structuredContent).toMatchObject({ id: nr, found: true, agenda: [] });
+  const historicBr = await runToolContract(getSitting, { url: `/sitzung/${br}` });
+  expect(historicBr.structuredContent).toMatchObject({
+    id: br,
+    found: true,
+    chamber: 'BR',
+    period: 'II',
+    date: '1925-07-08',
+    agenda: [],
+    documents: [{ links: [{ url: origin + pdf, format: 'PDF' }] }],
+  });
+  expect(contentText(historicBr)).toContain(`](<${origin}${pdf}>)`);
+  const delisted = await runToolContract(getSitting, { url: '/gegenstand/BR1RP/BRSITZ/92' });
+  expect(delisted.structuredContent).toMatchObject({ found: false, reason: 'delisted' });
+  const wrongFamily = await runToolContract(getSitting, { url: '/gegenstand/BR1RP/NRSITZ/91' });
+  expect(wrongFamily.structuredContent).toMatchObject({
+    error: { data: { reason: 'invalid_identifier' } },
+  });
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('outlines agenda parts and separates absent speaker data from a published zero', async () => {
+  const title = 'Beratung';
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : Response.json({
+          content: [
+            record(modern),
+            {
+              past_debates: [
+                { ...debate(6, 1, 'TOP 3-4', [speaker(1, 'Eva Böhm (X)', 501)]), text: title },
+                debate(6, 2, 'TOP 3-4', []),
+                { id: 7, part: 1, type: 'D', top: 'TOP 5' },
+              ],
+            },
+            null,
+          ],
+        }),
+  );
+  const input = { url: `/gegenstand/${modern}` };
+  const outline = await runToolContract(getSitting, input);
+  expect(outline.structuredContent).toMatchObject({
+    agenda: [
+      { id: '6:1', order: 1, top: 'TOP 3-4', title, speaker_count: 1 },
+      { id: '6:2', order: 2, top: 'TOP 3-4', speaker_count: 0 },
+      { id: '7:1', order: 3, top: 'TOP 5' },
+    ],
+  });
+  expect(outline.structuredContent).not.toHaveProperty('agenda.0.speakers');
+  expect(outline.structuredContent).not.toHaveProperty('agenda.2.speaker_count');
+  expect(contentText(outline)).toContain('speaker_count: 0');
+  expect(contentText(outline)).not.toContain('Eva Böhm');
+  const selection = await runToolContract(getSitting, { ...input, agenda_item: '6:1' });
+  expect(selection.structuredContent).toMatchObject({
+    agenda: [{ id: '6:1', speakers: [{ name: 'Eva Böhm (X)' }] }],
+  });
+  const selectedOutline = await runToolContract(getSitting, {
+    ...input,
+    agenda_item: '6:1',
+    include_speakers: false,
+  });
+  expect(selectedOutline.structuredContent).toMatchObject({
+    agenda: [{ id: '6:1', speaker_count: 1 }],
+  });
+  expect(selectedOutline.structuredContent).not.toHaveProperty('agenda.0.speakers');
+  expect(contentText(selectedOutline)).not.toContain('Eva Böhm');
 });

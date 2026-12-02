@@ -1,7 +1,7 @@
 /** Licensed projection of a public Parliament person record. */
 import { z } from '@cyanheads/mcp-ts-core';
-import { serializationError } from '@cyanheads/mcp-ts-core/errors';
-import { isoDate, ORIGIN, textOf } from '../common.js';
+import { isoDate, textOf, upstreamContract } from '../common.js';
+import { ORIGIN } from '../parliament-origin.js';
 import { getSource } from '../source.js';
 import { chamberSchema, memberCredit } from './member-schemas.js';
 import { memberSpeeches } from './member-speeches.js';
@@ -90,24 +90,16 @@ export async function getMemberRecord(
   if (response === null) return { found: false as const, reason: 'not_found' as const, pad };
   const parsed = rawPerson.safeParse(response);
   if (!parsed.success || String(parsed.data.content.personInfo.pad_intern) !== pad) {
-    throw serializationError('Parliament returned an invalid or mismatched person record.', {
-      reason: 'upstream_contract',
-    });
+    upstreamContract('Parliament returned an invalid or mismatched person record.');
   }
   const { headingbox, personInfo, biografie } = parsed.data.content;
   const name = plain(headingbox.title_plain) ?? plain(headingbox.title);
-  if (!name)
-    throw serializationError('Parliament did not provide a name for the person record.', {
-      reason: 'upstream_contract',
-    });
+  if (!name) upstreamContract('Parliament did not provide a name for the person record.');
   const mandates = (biografie?.mandatefunktionen?.mandate ?? []).map((entry) => {
     const mandate = plain(entry.mandat);
     const functionName = plain(entry.funktion_text);
     const label = plain(entry.bez) ?? functionName ?? mandate;
-    if (!label)
-      throw serializationError('Parliament returned an unnamed mandate or function.', {
-        reason: 'upstream_contract',
-      });
+    if (!label) upstreamContract('Parliament returned an unnamed mandate or function.');
     const chamber = chamberSchema.safeParse(entry.gremium?.toUpperCase());
     const period =
       plain(entry.gp_code) ??

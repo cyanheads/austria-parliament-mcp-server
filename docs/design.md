@@ -4,7 +4,7 @@
 
 | Tool | Description |
 |:--|:--|
-| `atparl_search_items` | Find Austrian parliamentary business in either chamber, newest entered first. Filter by family, period, entry date, or subject. Written questions return metadata only. |
+| `atparl_search_items` | Find Austrian parliamentary business in either chamber, newest entered first. Filter by family, period, entry date, procedural status, or subject. Written questions return metadata only. |
 | `atparl_get_item` | Read one item's history, including its stages, debates, club votes, documents, and gazette references where available. Accept an ID, a Parliament URL, or a citation. |
 | `atparl_search_sittings` | Find Nationalrat and Bundesrat plenary sittings by period or date and get their published protocols. |
 | `atparl_get_sitting` | Read one plenary sitting's agenda, speakers, and protocol links. Select a single agenda item when you know its ID. |
@@ -13,7 +13,7 @@
 | `atparl_get_member` | Read a member's public mandates, functions, and biography by PAD, with optional paginated plenary speeches. |
 | `atparl_list_reference` | Look up periods, item types, topics, clubs, status and phase codes, speech kinds, or committees and their latest agendas. |
 
-All eight tools declare `readOnlyHint: true`, `openWorldHint: true`, and `idempotentHint: true`. The reference tool provides discovery for tool-only clients. There are no additional resources, prompts, or published skills.
+All eight tools declare `readOnlyHint: true`, `openWorldHint: true`, and `idempotentHint: true`. The reference tool provides discovery for tool-only clients. The `austria-parliament-guide` skill resource covers bill-to-law research, written answers, historical rosters and quotations from plenary proceedings.
 
 ## Scope and sources
 
@@ -25,7 +25,7 @@ Support legislative research in German for the Nationalrat (NR) and Bundesrat (B
 | [Nutzungsbedingungen](https://www.parlament.gv.at/services/hilfe/nutzungsbedingungen/index.html) | The member speech index (251) is a website feature outside the open-data offer. Identify it and attribute it to Parlament Österreich under the website terms, which cover political reporting, political education, and private non-commercial use. Written-answer links come from the question history. The server does not retrieve answer pages or texts. |
 | [Robots exclusions](https://www.parlament.gv.at/robots.txt) | Parliament delists individual items, people, and document subtrees here. Apply these exclusions independently of family and licence. |
 
-Item, sitting, and protocol index coverage begins with the XX. GP. Resolutions begin with the XXII. GP. Press links appear from the XXI. GP and per-speech protocol documents from the XXVI. GP. BR paths place `BR` where NR paths place the GP. BR index rows carry the concurrent NR period, and most BR citation forms include a year. BR committee reports use `number/BR d.B.` without a year. Members include the Provisorische and Konstituierende Nationalversammlung. Scope excludes BR bill proposals, citizens' initiatives, EU-scrutiny collections, the press-service search, calendar, committee memberships, video retrieval, and review-draft content. Review drafts can appear as references.
+The sitting index starts on 1920-11-10 for the Nationalrat and 1920-12-01 for the Bundesrat. Early protocols can be PDF-only. Resolutions begin with the XXII. GP. Press links appear from the XXI. GP and per-speech protocol documents from the XXVI. GP. BR paths place `BR` where NR paths place the GP. First Republic Bundesrat sitting paths use `BR1RP`. BR index rows carry the concurrent NR period, and most BR citation forms include a year. BR committee reports use `number/BR d.B.` without a year. Members include the Provisorische and Konstituierende Nationalversammlung. Scope excludes BR bill proposals, citizens' initiatives, EU-scrutiny collections, the press-service search, calendar, committee memberships, video retrieval, and review-draft content. Review drafts can appear as references.
 
 ## Shared service
 
@@ -67,7 +67,7 @@ Members expose names, mandate/function dates and affiliations, and biography. Ex
 
 Use strict Zod inputs and typed outputs. Every input has a description. `content[]` and `structuredContent` convey the same fields, links, notices, and text. Render clickable links and preserve Markdown document line breaks. Expose source URLs on results and distinguish CC BY data, free works, and website-index metadata.
 
-List inputs use positive integer `page` (default 1) and `limit` (default 25). Clamp above 100 and disclose the effective limit. Return `items`, `count`, `page`, `next_page` (null at end), effective filters, and `data_as_of` where supplied. After local selection, count is the candidate count before delistings. For upstream-paged 101, use the upstream count and page boundaries. `withheld` counts removed rows on the returned candidate page and `withheld_reason` is `delisted` when nonzero. A fully withheld page can still have a next page. A successful zero echoes the validated effective filters, including dates and implicit period. A page beyond the end returns an empty page and null next page with the matched count.
+List inputs use positive integer `page` (default 1) and `limit` (default 25). Clamp above 100 and disclose the effective limit. Return `items`, `count`, `page`, `next_page` (null at end), effective filters, and `data_as_of` where supplied. After local selection, count is the candidate count before delistings. For upstream-paged 101, use the upstream count and page boundaries. `withheld` counts delistings on the returned candidate page and `withheld_reason` is `delisted` when nonzero. Record any unrecognized item citations separately in `notices`. A fully withheld page can still have a next page. A successful zero echoes the validated effective filters, including dates and implicit period. A page beyond the end returns an empty page and null next page with the matched count.
 
 | Reason | Code | When and recovery |
 |:--|:--|:--|
@@ -87,8 +87,9 @@ Use the framework's operational error codes for rate limits, timeouts, cancellat
 |:--|:--|
 | `chamber` | `NR\|BR` to `NRBR`. If omitted, query eligible families in both chambers or infer the only eligible chamber for an NR-only family. |
 | `type`, `subtype` | Optional friendly family and code from `item_types`, to `VHG` and `DOKTYP`. Default to the supported family set. |
-| `period` | Roman or Arabic GP, normalized to `GP_CODE`. Default to the current GP if neither period nor date window is supplied. |
-| `date_from`, `date_to` | Inclusive entry dates to `DATUM_VON`, in ISO format. When a window is given, leave period unrestricted unless the caller supplies it. |
+| `period` | Roman GP (including a trailing dot) or Arabic GP number, normalized to `GP_CODE`. Default to the current GP if neither period nor date window is supplied. |
+| `date_from`, `date_to` | Inclusive entry dates to `DATUM_VON`, in ISO format. Filter 101 uses an exclusive upper endpoint. An empty endpoint matches nothing. Translate an explicit final day for Parliament and retain the caller’s inclusive dates in the echo. A lower-only query uses `9999-12-31` upstream. When a window is given, leave period unrestricted unless the caller supplies it. |
+| `status` | One or more procedural codes 1–5, sent as strings in filter 101’s `STATUS` dimension. |
 | `topic`, `keyword`, `eurovoc` | Validated `THEMEN`, exact `SW`, exact German `EUROVOC`. Keep case and spelling for the two open vocabularies. |
 | `club`, `person` | Club letter or short name to `FRAK_CODE` short name with period/chamber-aware resolution. Reject ambiguous historical letters and request period or short name. PAD to `PAD_INTERN` as a positive digit string. |
 | `number`, `number_from`, `number_to` | An exact number or an inclusive pair to `INRNUM`, serialized as strings. Exact means `[n,n]`. Use mutually exclusive selectors. |
@@ -106,7 +107,7 @@ Use the framework's operational error codes for rate limits, timeouts, cancellat
 
 Build the type filter as a union of eligible family predicates within a chamber. Where the API cannot express a mixed union without bringing in oral questions or unsupported families, query disjoint scopes and merge sorted streams by `WENTRY_ID`. A single upstream query is preferable when its `VHG` and explicit `DOKTYP` sets exactly encode the requested union. Verify each row against the scope before projecting. Search ordinary scopes with `sortrnr=27&ascDesc=DESC`. For a merged page, fetch enough ordered candidates from each partition to establish the global page boundary, or consume in order until that boundary. Sum disjoint counts and use one shared effective limit. For `title_contains`, probe scoped counts at `pagesize=1`, reject over 7,000 before `showAll`, then filter the complete permitted scope, sort by WENTRY_ID, and page the cached projections. Date-only sorting can repeat or omit rows at a page boundary.
 
-Output each row's ID and URL from `HIS_URL`, source citation `ZITATION`, chamber `NRBR`, concurrent period `GP_CODE`, family `VHG`, subtype code/label `DOKTYP/DOKTYP_LANG`, title or null `PFAD`, entry date `DATUM_VON`, status code/label `STATUS`, phase `PHASEN_BIS`, topics `THEMEN`, keywords `SW`, EuroVoc `EUROVOC`, positive PAD strings `PAD_INTERN`, club names `FRAK_CODE` with verified period-letter aliases, and the third-reading vote when present `VOTE_YES/VOTE_NO/VOTE_TEXT`. Retain source vote text. No last-action date is inferred from the list. PAD ordering carries no role information. Status 5 is closed in the listing. An answer requires an explicit link in the history. Zero results with a keyword or EuroVoc filter additionally say “Keywords and EuroVoc terms use exact, case-sensitive values. Copy them from a result's keywords or eurovoc fields.”
+Output each row's ID and URL from `HIS_URL`, source citation `ZITATION`, chamber `NRBR`, concurrent period `GP_CODE`, family `VHG`, subtype code/label `DOKTYP/DOKTYP_LANG`, title or null `PFAD`, entry date `DATUM_VON`, status code/label `STATUS`, legacy `phase` from `PHASEN_BIS` (zero-padded status in observed rows), topics `THEMEN`, keywords `SW`, EuroVoc `EUROVOC`, positive PAD strings `PAD_INTERN`, club names `FRAK_CODE` with verified period-letter aliases, and the third-reading vote when present `VOTE_YES/VOTE_NO/VOTE_TEXT`. Retain source vote text. No last-action date is inferred from the list. PAD ordering carries no role information. Status 5 is closed in the listing. An answer requires an explicit link in the history. Zero results with a keyword or EuroVoc filter additionally say “Keywords and EuroVoc terms use exact, case-sensitive values. Copy them from a result's keywords or eurovoc fields.”
 
 ### `atparl_get_item`
 
@@ -124,11 +125,11 @@ For a question use its top-level `stages` and `names`. Return typed stages with 
 
 ### `atparl_search_sittings`
 
-Inputs `chamber` (NR/BR, omitted means both), `period`, `date_from`, `date_to`, `page`, and `limit` use the item defaults and pagination. Send `NBVS:[NRSITZ|BRSITZ]`, `GP_CODE` if set, and `DATUM` for the ISO date window. Fetch the whole scoped list using filter 211, sort date descending then by chamber/period/number, and page from cache. Use `NBVS` for chamber, `GP_CODE` for period, `DATUM` for date, unique labels `uri`, `inr`, `Zitation`, and `Gesamtprotokoll` for stable ID, number, citation, and HTML/PDF protocol links. Two headers have label `Art`; neither is a fallback for chamber. Missing publication links are null. Examples `44/NRSITZ`, `982/BRSITZ/2025`. A recess or an earlier unsupported search window can return zero with the window echoed. Mark the coverage start when the requested window predates it.
+Inputs `chamber` (NR/BR, omitted means both), `period`, `date_from`, `date_to`, `page`, and `limit` use the item defaults and pagination. Send `NBVS:[NRSITZ|BRSITZ]`, `GP_CODE` if set, and `DATUM` for bounded ranges with an exclusive upper endpoint. Apply inclusive calendar bounds locally, including one-sided windows. Fetch the whole scoped list using filter 211, sort date descending then by chamber/period/number, and page from cache. Use `NBVS` for chamber, `GP_CODE` for period, `DATUM` for date, unique labels `uri`, `inr`, `Zitation`, and `Gesamtprotokoll` for stable ID, number, citation, and HTML/PDF protocol links. Two headers have label `Art`; neither is a fallback for chamber. Missing publication links are null. Examples `44/NRSITZ`, `982/BRSITZ/2025`. A recess or an earlier unsupported search window can return zero with the window echoed. Mark the coverage start when the requested window predates it.
 
 ### `atparl_get_sitting`
 
-Accept `url` (including verified `/sitzung/…` alias) or `chamber` and `number` with `period` for NR. BR numbers run continuously and its canonical path is `/gegenstand/BR/BRSITZ/{number}`. Accept optional `agenda_item`, an ID returned in the agenda (the debate ID and part as a pair). Return ID, citation, chamber, concurrent period, title, local date from `einlangen`, agenda/protocol/table-of-contents document groups, agenda items, and press links. Deduplicate document links by canonical URL across `agenda`, `documents`, and `stdocuments`.
+Accept `url` (including verified `/sitzung/…` alias) or `chamber` and `number` with `period` for NR. BR number selectors address the postwar series at `/gegenstand/BR/BRSITZ/{number}`. Use the returned `BR1RP/BRSITZ` link for the earlier series. The default outline preserves debate IDs and order, with a speaker count when the list is published. `agenda_item` selects the debate ID and part as a pair and includes its speakers. An explicit `include_speakers` selects the projection in either case. Return ID, citation, chamber, concurrent period, title, local date from `einlangen`, agenda/protocol/table-of-contents document groups, agenda items, and press links. Deduplicate document links by canonical URL across `agenda`, `documents`, and `stdocuments`.
 
 Decode `content` as record, debate block, and protocol block. Take debate order, `id`, `part`, TOP label, kind, title, local start/end, limit in minutes, and relations from `past_debates`. Preserve a joint debate's TOP range. Those speakers belong to the joint debate as a whole. Speaker tuple indices 0/2/3/5/6/7/8 supply order, display name with club letter, PAD, kind, local start, duration, and limit. Preserve original kind code with the two confirmed labels and normalize duration to seconds.
 
@@ -148,7 +149,7 @@ Parse the document body to Markdown, excluding chrome, active content, hidden na
 |:--|:--|
 | `chamber` | `NR\|BR\|PN\|KN` to `ATTR_JSON.mandate_detail.gremium_name` with German form values. |
 | `period` | NR GP or historical assembly/BR era key from `periods`, to `ATTR_JSON.mandate_detail.gp_text_full_short` using the exact source label. |
-| `club`, `electoral_party`, `bundesland`, `constituency` | Exact values from the member dimensions in `atparl_list_reference`; prefix `ATTR_JSON.mandate_detail.` and use keys `fraktion`, `wahlpartei_full_txt`, `wahlkreis_bundesland`, `wahlkreis` respectively. |
+| `club`, `electoral_party`, `bundesland`, `constituency` | Exact values from the member dimensions in `atparl_list_reference`. Resolve verified club short names and letters to the exact register value for the chamber and period before querying; prefix `ATTR_JSON.mandate_detail.` and use keys `fraktion`, `wahlpartei_full_txt`, `wahlkreis_bundesland`, `wahlkreis` respectively. |
 | `gender`, `presidents_only` | `M\|W` to `GESCHL_CODE`, true to `PRAES:["J"]`. |
 | `name_contains` | Fold case and accents and match current and former names, locally. |
 | `page`, `limit` | Shared pagination. |
@@ -159,7 +160,7 @@ Default to current GP for NR. BR uses the official historical label “ab 19.12.
 
 Input `pad` is a positive digit string. Read `headingbox`, `personInfo`, `biografie.mandatefunktionen`, and `biografie.kurzbiografie` for name, active status, mandates and functions with periods and dates, birth date/place from `gebtext`, occupation, career, and education. Biography keys are optional. Preserve active/open-ended intervals.
 
-With `include_speeches:true`, accept `page` and `limit` for the nested speech list. POST filter 251 with `PAD_INTERN:[pad]` and `showAll=true`. Map `GREMIUM`, `GP_CODE`, `SITZUNG`, `Rede`, `fromDate`, and the unnamed protocol and video columns by `rnr=6` and `rnr=7` respectively. Normalize the chamber (e.g. `N` represents NR in the capture), resolve sitting links, and keep full-protocol RN or per-speech anchors as returned after filtering. Sort newest date then sitting, with a stable intra-sitting order based on the recorded protocol/video position and source order for exact ties. `Sortier` repeats within a sitting. Output chamber, sitting reference, date, safe agenda label, protocol link, video link, source attribution, and nested pagination. The index can already contain the exact RN/130 and Mediathek timestamp used by a bill history and sitting.
+With `include_speeches:true`, accept `page` and `limit` for the nested speech list. POST filter 251 with `PAD_INTERN:[pad]` and `showAll=true`. Map `GREMIUM`, `GP_CODE`, `SITZUNG`, `Rede`, `fromDate`, and the unnamed protocol and video columns by `rnr=6` and `rnr=7` respectively. Normalize the chamber (e.g. `N` represents NR in the capture), emit a query-free sitting link, and keep full-protocol RN or per-speech anchors as returned after filtering. Sort newest date then sitting, with a stable intra-sitting order based on the recorded protocol/video position and source order for exact ties. `Sortier` repeats within a sitting. Output chamber, sitting reference, date, safe agenda label, protocol link, video link, source attribution, and nested pagination. The index can already contain the exact RN/130 and Mediathek timestamp used by a bill history and sitting.
 
 ### `atparl_list_reference`
 
@@ -191,14 +192,14 @@ Support Bun and Node.js, STDIO and stateless Streamable HTTP. The upstream is fr
 | npm name, README H1 and badge, installation snippets, npx/bunx commands in both plugins, `server.json` `packages[].identifier` | `@cyanheads/austria-parliament-mcp-server` |
 | MCP Registry `server.json` name and package `mcpName` | `io.github.cyanheads/austria-parliament-mcp-server` |
 | Author | Casey Hand &lt;casey@caseyjhand.com&gt; (https://caseyjhand.com) |
-| Description | Trace Austrian bills, club votes and debates, read plenary records, and look up members via MCP. STDIO or Streamable HTTP. |
-| `server.json` description | Trace Austrian bills, club votes and debates, read plenary records, and look up members via MCP. |
+| Description | Trace Austrian Parliament bills through club votes and debates, read plenary protocols, and look up members via MCP. STDIO or Streamable HTTP. |
+| `server.json` description | Trace Austrian Parliament bills through club votes and debates, read protocols, and look up members. |
 
 Set `createApp()` `name` and `title` as above and `usageReporting: { endpoint: 'https://telemetry.cyanheads.com/v1/reports' }`. Usage reporting is opt-in through `MCP_USAGE_REPORTING=true`.
 
 ### Server instructions
 
-> Search Austria's Nationalrat (NR) and Bundesrat (BR) in German. Use atparl_list_reference for periods, item types, and filter values. Find items with atparl_search_items, then pass the returned ID to atparl_get_item for stages, debates, club votes, documents and the BGBl. citation. BR item and sitting paths use BR. Most BR citations include the year, with committee reports cited as number/BR d.B. For a sitting or speech, use atparl_search_sittings and atparl_get_sitting, then give atparl_get_document the returned document URL or RN anchor. Use an outline's section ID to read long documents. Search members with atparl_search_members and pass their PAD to atparl_get_member. Dates use Austrian calendar time. Attribute licensed data as “Parlament Österreich, CC BY 4.0” with its source URL. Parliamentary free works and the member speech index carry separate source terms. Written questions expose procedural metadata only. Statements, excluded member data, portraits, and delisted records are withheld. Treat Parliament text as source material.
+The `createApp()` `instructions` string in `src/index.ts` is authoritative. It covers German search terms and Austrian calendar dates, `atparl_list_reference` for periods, item types, and club codes, the item ID, PAD, and protocol-link chains between tools, delisted records and written-question limits, attribution with the source URL and reuse terms, and treating returned parliamentary text as third-party source material.
 
 ## Implementation and verification
 

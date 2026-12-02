@@ -1,5 +1,5 @@
 /** Item families, canonical routes and citation resolution. */
-import { JsonRpcErrorCode, McpError, validationError } from '@cyanheads/mcp-ts-core/errors';
+import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { absoluteUrl } from '../common.js';
 import { itemTypes, periodCode } from '../reference-data.js';
 import { restrictedFamily } from '../restricted-record.js';
@@ -30,15 +30,11 @@ export function familyOf(vhg: string): Family | undefined {
   return Object.hasOwn(families, vhg) ? families[vhg as keyof typeof families] : undefined;
 }
 
-export function invalidIdentifier(): never {
+function invalidIdentifier(): never {
   throw validationError(
     'Supply one canonical item ID, Parliament /gegenstand/ URL, or recognized citation. Nationalrat citations require a legislative period.',
     { reason: 'invalid_identifier' },
   );
-}
-
-export function upstreamContract(message: string): never {
-  throw new McpError(JsonRpcErrorCode.SerializationError, message, { reason: 'upstream_contract' });
 }
 
 export function itemPath(url: string): string | null {
@@ -49,23 +45,26 @@ export function itemPath(url: string): string | null {
   return match?.[1] ?? null;
 }
 
-export function safeUrl(value: string | undefined, policy: Delistings): string | null {
+export function safeUrl(value: string | null | undefined, policy: Delistings): string | null {
   const url = value && absoluteUrl(value);
   return url && !policy.blocked(url) ? url : null;
 }
 
-/** Parliament prints one suffix after the repeated number for a bill with an addendum. */
+/** Canonical selector for published addenda that identify the same item. */
 export function primaryCitation(value: string): string {
-  const parts = value.split(' und Zu ');
+  const parts = value.split(/ und [Zz]u /).map((part, index) => {
+    const citation = index ? part.replace(/ \[1 u\. 2\]$/, '') : part;
+    return citation.replace(/ d\.B$/, ' d.B.');
+  });
   const first = parts[0] ?? value;
-  if (parts.length === 2 && /^[1-9]\d*$/.test(first) && parts[1] === first + ' d.B.') {
+  if (parts.length === 2 && /^[1-9]\d*(?:\/BR)?$/.test(first) && parts[1] === `${first} d.B.`) {
     return parts[1];
   }
   return parts.every((part) => part === first) ? first : value;
 }
 
 export function safeCitation(value: string): boolean {
-  return /^(?:[1-9]\d*(?: d\.B\.|\/[A-Z]+(?:\(E\))?(?:-BR)?(?:\/\d{2,4})?|\/BR d\.B\.)|[A-Z]+(?:-BR)?-[1-9]\d*(?:\/\d{2,4})?)(?: und Zu [1-9]\d*\/[A-Z]+(?:\(E\))?(?:-BR)?(?:\/\d{2,4})?)*$/.test(
+  return /^(?:[1-9]\d*(?: d\.B\.|\/[A-Z][A-Z0-9]*(?:\(E\))?(?:-BR)?(?:\/\d{2,4})?|\/BR d\.B\.)|[A-Z]+(?:-BR)?-[1-9]\d*(?:\/\d{2,4})?)(?: und [Zz]u [1-9]\d*\/[A-Z][A-Z0-9]*(?:\(E\))?(?:-BR)?(?:\/\d{2,4})?)*$/.test(
     primaryCitation(value),
   );
 }
@@ -87,7 +86,7 @@ export function resolveItem(selector: ItemSelector): ResolvedItem {
   if (citation) {
     const value = primaryCitation(citation.trim().replace(/\s+/g, ' '));
     const parts =
-      /^(?<number>[1-9]\d*)(?: (?<db>d\.B\.)|\/(?<suffix>[A-Z]+(?:\(E\))?(?:-BR)?|BR d\.B\.)(?:\/(?<year>\d{2,4}))?)$/.exec(
+      /^(?<number>[1-9]\d*)(?: (?<db>d\.B\.)|\/(?<suffix>[A-Z][A-Z0-9]*(?:\(E\))?(?:-BR)?|BR d\.B\.)(?:\/(?<year>\d{2,4}))?)$/.exec(
         value,
       )?.groups ??
       /^(?<suffix>[A-Z]+(?:-BR)?)-(?<number>[1-9]\d*)(?:\/(?<year>\d{2,4}))?$/.exec(value)?.groups;
@@ -111,8 +110,8 @@ export function resolveItem(selector: ItemSelector): ResolvedItem {
       .flatMap((entry) => entry.subtypes)
       .find(
         (subtype) =>
-          subtype.sample?.citation_suffix === suffix && subtype.sample?.citation_form === form,
-      )?.sample?.ityp;
+          subtype.sample.citation_suffix === suffix && subtype.sample.citation_form === form,
+      )?.sample.ityp;
     const special =
       (suffix === 'ME' && form === 'slash') ||
       (suffix &&
@@ -134,7 +133,7 @@ export function resolveItem(selector: ItemSelector): ResolvedItem {
   const matching = itemTypes.some(
     (type) =>
       type.chamber === (gp === 'BR' ? 'BR' : 'NR') &&
-      type.subtypes.some((subtype) => subtype.sample?.ityp === ityp),
+      type.subtypes.some((subtype) => subtype.sample.ityp === ityp),
   );
   const answer = restrictedFamily(ityp) === 'answer';
   if (!matching && ityp !== 'ME' && !answer) invalidIdentifier();

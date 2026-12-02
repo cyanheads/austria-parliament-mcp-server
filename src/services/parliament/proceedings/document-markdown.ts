@@ -1,8 +1,8 @@
 /** src/services/parliament/proceedings/document-markdown.ts — convert and index licensed document blocks. */
-import { serializationError } from '@cyanheads/mcp-ts-core/errors';
 import { escapeMarkdownInline, markdownLink } from '@cyanheads/mcp-ts-core/utils';
 import { type Cheerio, load } from 'cheerio';
-import { ORIGIN } from '../common.js';
+import { upstreamContract } from '../common.js';
+import { ORIGIN } from '../parliament-origin.js';
 import { containsRestrictedLabel, restrictedTarget } from '../restricted-record.js';
 import type { Delistings } from '../source.js';
 import { isLicensedDocumentPath } from './document-path.js';
@@ -199,10 +199,7 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
     addInline(pending);
   }
   walk($('body'));
-  if (!blocks.length)
-    throw serializationError('Parliament returned no readable document body.', {
-      reason: 'upstream_contract',
-    });
+  if (!blocks.length) upstreamContract('Parliament returned no readable document body.');
   return blocks;
 }
 

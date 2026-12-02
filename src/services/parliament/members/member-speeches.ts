@@ -1,7 +1,8 @@
 /** Filter-251 speech-index projection and pagination. */
 import { z } from '@cyanheads/mcp-ts-core';
-import { serializationError } from '@cyanheads/mcp-ts-core/errors';
-import { isoDate, linksOf, ORIGIN, textOf, viennaTimestamp } from '../common.js';
+import { isoDate, linksOf, textOf, upstreamContract, viennaTimestamp } from '../common.js';
+import { ORIGIN } from '../parliament-origin.js';
+import { trySittingPath } from '../proceedings/sitting-path.js';
 import { containsRestrictedLabel } from '../restricted-record.js';
 import type { Delistings, ParliamentSource } from '../source.js';
 import { chamberSchema, type speechesSchema } from './member-schemas.js';
@@ -34,7 +35,10 @@ function agendaLabel(raw: string | null | undefined): string | null {
     : label;
 }
 
-function parliamentLink(html: string, route: 'sitzung' | 'dokument' | 'aktuelles/mediathek') {
+function parliamentLink(
+  html: string,
+  route: 'sitzung' | 'gegenstand' | 'dokument' | 'aktuelles/mediathek',
+) {
   return linksOf(html, uncheckedLinks).find(({ url }) => url.startsWith(`${ORIGIN}/${route}/`));
 }
 
@@ -83,10 +87,7 @@ export async function memberSpeeches(
   const ordered = rows
     .map((row, index) => {
       const parsed = speechRow.safeParse(row);
-      if (!parsed.success)
-        throw serializationError('Parliament returned an invalid speech index row.', {
-          reason: 'upstream_contract',
-        });
+      if (!parsed.success) upstreamContract('Parliament returned an invalid speech index row.');
       const raw = parsed.data;
       const chamber = chamberSchema.safeParse(chamberAliases.get(raw.GREMIUM) ?? raw.GREMIUM);
       const date = z.iso.date().safeParse(isoDate(raw.fromDate));
@@ -97,19 +98,18 @@ export async function memberSpeeches(
         !sitting ||
         (raw.PAD_INTERN !== undefined && String(raw.PAD_INTERN) !== pad)
       ) {
-        throw serializationError(
-          'Parliament returned an inconsistent member speech identity or date.',
-          { reason: 'upstream_contract' },
-        );
+        upstreamContract('Parliament returned an inconsistent member speech identity or date.');
       }
-      const sittingUrl = parliamentLink(raw.SITZUNG, 'sitzung')?.url ?? null;
+      const sourceSittingUrl =
+        parliamentLink(raw.SITZUNG, 'sitzung')?.url ??
+        parliamentLink(raw.SITZUNG, 'gegenstand')?.url;
+      const identity = sourceSittingUrl
+        ? trySittingPath(new URL(sourceSittingUrl).pathname)
+        : undefined;
+      const sittingUrl = identity ? ORIGIN + identity.path : null;
       const protocolUrl = parliamentLink(raw['#6'] ?? '', 'dokument')?.url ?? null;
       const videoUrl = parliamentLink(raw['#7'] ?? '', 'aktuelles/mediathek')?.url ?? null;
-      const sittingNumber = Number(
-        sittingUrl
-          ? /\/(\d+)\/?$/.exec(new URL(sittingUrl).pathname)?.[1]
-          : /^\s*(\d+)/.exec(sitting)?.[1],
-      );
+      const sittingNumber = identity?.number ?? Number(/^\s*(\d+)/.exec(sitting)?.[1]);
       const position = positionOf(
         protocolUrl ? new URL(protocolUrl) : null,
         videoUrl ? new URL(videoUrl) : null,

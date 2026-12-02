@@ -1,36 +1,26 @@
 /** src/mcp-server/tools/definitions/search-sittings.tool.ts — find plenary sittings and published protocols. */
 import { tool, z } from '@cyanheads/mcp-ts-core';
-import { JsonRpcErrorCode, McpError, serializationError } from '@cyanheads/mcp-ts-core/errors';
+import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../../../services/parliament/blank-as-unset.js';
 import {
+  exclusiveDateEnd,
   formatRecord,
   isoDate,
   linksOf,
-  ORIGIN,
+  upstreamContract,
   viennaTimestamp,
 } from '../../../services/parliament/common.js';
+import { ORIGIN } from '../../../services/parliament/parliament-origin.js';
 import { isLicensedDocumentPath } from '../../../services/parliament/proceedings/document-path.js';
 import {
-  sittingPath,
   sittingPeriod,
+  trySittingPath,
 } from '../../../services/parliament/proceedings/sitting-path.js';
-import { CURRENT_PERIOD, periods } from '../../../services/parliament/reference-data.js';
+import { CURRENT_PERIOD } from '../../../services/parliament/reference-data.js';
 import { getSource } from '../../../services/parliament/source.js';
 
 const chamberSchema = z.enum(['NR', 'BR']);
-function indexIdentity(uri: string) {
-  try {
-    return sittingPath(uri);
-  } catch (cause) {
-    if (!(cause instanceof McpError) || cause.code !== JsonRpcErrorCode.ValidationError)
-      throw cause;
-    throw serializationError(
-      'Parliament returned an invalid sitting path.',
-      { reason: 'upstream_contract' },
-      { cause },
-    );
-  }
-}
+const coverageStarts = { NR: '1920-11-10', BR: '1920-12-01' } as const;
 const rowSchema = z.object({
   NBVS: z.enum(['NRSITZ', 'BRSITZ']),
   GP_CODE: z.string(),
@@ -182,26 +172,22 @@ export const searchSittings = tool('atparl_search_sittings', {
       NBVS: chamber ? [chamber === 'NR' ? 'NRSITZ' : 'BRSITZ'] : ['NRSITZ', 'BRSITZ'],
     };
     if (period) dimensions.GP_CODE = [period];
-    // The upstream expects a pair. Open-ended ranges are verified locally.
-    if (date_from && date_to) dimensions.DATUM = [date_from, date_to];
+    // Filter 211 needs a pair and excludes its upper date. The local bounds remain inclusive.
+    if (date_from && date_to && date_to !== '9999-12-31')
+      dimensions.DATUM = [date_from, exclusiveDateEnd(date_to)];
     const source = getSource();
     const policy = await source.delistings(ctx.signal);
     const result = await source.filter(211, dimensions, { showAll: true }, ctx.signal);
     const rows = result.rows
       .map((raw) => {
         const parsed = rowSchema.safeParse(raw);
-        if (!parsed.success)
-          throw serializationError('Parliament returned an incompatible sitting row.', {
-            reason: 'upstream_contract',
-          });
+        if (!parsed.success) upstreamContract('Parliament returned an incompatible sitting row.');
         const row = parsed.data;
-        const identity = indexIdentity(row.uri);
+        const identity = trySittingPath(row.uri);
+        if (!identity) upstreamContract('Parliament returned an invalid sitting path.');
         const date = isoDate(row.DATUM);
         if (!date || identity.number !== row.inr || !identity.id.includes(`/${row.NBVS}/`)) {
-          throw serializationError(
-            'Parliament returned an inconsistent sitting identity or date.',
-            { reason: 'upstream_contract' },
-          );
+          upstreamContract('Parliament returned an inconsistent sitting identity or date.');
         }
         const protocols = linksOf(row.Gesamtprotokoll ?? '', policy).filter(
           ({ url }) =>
@@ -238,9 +224,8 @@ export const searchSittings = tool('atparl_search_sittings', {
     const candidates = rows.slice(offset, offset + limit);
     const items = candidates.filter(({ url }) => !policy.blocked(url));
     const withheld = candidates.length - items.length;
-    const coverageStart = periods.find(({ code }) => code === 'XX')?.start_date;
-    const beforeCoverage =
-      coverageStart && ((date_from && date_from < coverageStart) || (!date_from && date_to));
+    const coverageStart = coverageStarts[chamber ?? 'NR'];
+    const beforeCoverage = date_from ? date_from < coverageStart : date_to !== undefined;
     const notices: string[] = [];
     if (input.limit > limit) notices.push('The requested limit was clamped to 100.');
     if (!rows.length)

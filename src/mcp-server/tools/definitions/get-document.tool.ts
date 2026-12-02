@@ -2,7 +2,8 @@
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode, McpError } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../../../services/parliament/blank-as-unset.js';
-import { formatRecord, ORIGIN } from '../../../services/parliament/common.js';
+import { formatRecord } from '../../../services/parliament/common.js';
+import { ORIGIN } from '../../../services/parliament/parliament-origin.js';
 import {
   DOCUMENT_MAX_BYTES,
   documentSections,

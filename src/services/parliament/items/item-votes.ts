@@ -1,11 +1,14 @@
 /** Club votes as recorded within each chamber's proceedings. */
 import type { z } from '@cyanheads/mcp-ts-core';
+import { clubAlias } from '../reference-data.js';
 import type { ItemDetail, ItemStage, sourceVote } from './item-history-schema.js';
 import type { Chamber } from './item-identity.js';
-import { clubAlias } from './item-search.js';
 
 type Vote = ItemDetail['votes'][number];
 type StructuredVote = z.infer<typeof sourceVote>;
+
+const readingOrDecision =
+  /(?:\b(?:in\s+)?(erster|zweiter|dritter|[123]\.)\s+Lesung\b)|(\b(?:angenommen|abgelehnt|beschlossen|kein Einspruch|keinen Einspruch|Einspruch zu erheben|Zustimmung erteilt)\b)/i;
 
 function matchesResult(vote: Vote, result: NonNullable<StructuredVote['result']>): boolean {
   return (
@@ -29,9 +32,7 @@ export function stageVotes(
   const votes: Vote[] = [];
   for (const stage of stages) {
     if (!stage.text) continue;
-    const pattern =
-      /(?:\b(?:in\s+)?(erster|zweiter|dritter|[123]\.)\s+Lesung\b)|(\b(?:angenommen|abgelehnt|beschlossen|kein Einspruch|keinen Einspruch|Einspruch zu erheben|Zustimmung erteilt)\b)/i;
-    const match = pattern.exec(stage.text);
+    const match = readingOrDecision.exec(stage.text);
     if (!match) continue;
     const outcome =
       /\b(angenommen|abgelehnt|beschlossen|mehrheitlich|einstimmig)\b/i
@@ -82,7 +83,7 @@ export function stageVotes(
   const result = structured?.result;
   if (!result?.length) return votes;
   const matches = votes.filter((vote) => matchesResult(vote, result));
-  /** A Nationalrat phase vote summarizes the final reading when its result matches that stage. */
+  // A Nationalrat phase vote summarizes the final reading when its result matches that stage.
   const linked =
     matches.find((vote) => vote.reading === 3) ?? (matches.length === 1 ? matches[0] : undefined);
   if (linked) {

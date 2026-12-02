@@ -276,6 +276,23 @@ it('projects legislative history with nested stages, votes, speeches, and relate
     expect(contentText(selected)).not.toContain(value);
 });
 
+it('withholds a restricted subject copied across a line break', async () => {
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    return history({
+      ...bill,
+      einlangen: '15.07.2025',
+      stages: [{ date: '15.07.2025', text: '<p>Debatte über Vertraulicher<br>Inhalt</p>' }],
+      reference: [
+        { url: '/gegenstand/XXVIII/J/3000', zitation: '3000/J', subject: 'Vertraulicher Inhalt' },
+      ],
+    });
+  });
+  const result = await runToolContract(getItem, { id: 'XXVIII/I/203' });
+  expect(result.structuredContent).toMatchObject({ found: true, stages: [{ text: null }] });
+  expect(JSON.stringify(result)).not.toContain('Vertraulicher');
+});
+
 it('preserves an empty requested section and a missing history outcome', async () => {
   stubParliament((url) => {
     if (url.pathname === '/robots.txt') return robots();

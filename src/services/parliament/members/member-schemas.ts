@@ -136,7 +136,7 @@ export const speechesSchema = z.object({
           chamber: chamberSchema,
           period: z.string().describe('Period or chamber code from the speech index'),
           sitting: z.string().describe('Published sitting reference'),
-          sitting_url: z.string().nullable().describe('Sitting URL'),
+          sitting_url: z.string().nullable().describe('Canonical URL for atparl_get_sitting'),
           date: z.iso.date().describe('Date of the speech in Austria'),
           agenda_label: z.string().nullable().describe('Agenda label where available for reuse'),
           protocol_url: z

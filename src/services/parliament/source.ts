@@ -1,23 +1,16 @@
 /** @fileoverview Parliament filter envelopes, official record routes and daily delistings. */
 import { z } from '@cyanheads/mcp-ts-core';
-import {
-  forbidden,
-  serializationError,
-  serviceUnavailable,
-  validationError,
-} from '@cyanheads/mcp-ts-core/errors';
-import { ORIGIN } from './common.js';
+import { forbidden, serviceUnavailable, validationError } from '@cyanheads/mcp-ts-core/errors';
+import { upstreamContract } from './common.js';
+import { ORIGIN } from './parliament-origin.js';
 import { isLicensedDocumentPath } from './proceedings/document-path.js';
+import { trySittingPath } from './proceedings/sitting-path.js';
 import { itemTypes } from './reference-data.js';
 import { ParliamentTransport } from './transport.js';
 
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
-const pageTypes = new Set([
-  ...itemTypes.flatMap((type) => type.subtypes.map((sub) => sub.sample.ityp)),
-  'NRSITZ',
-  'BRSITZ',
-]);
+const pageTypes = new Set(itemTypes.flatMap((type) => type.subtypes.map((sub) => sub.sample.ityp)));
 type FilterId = 101 | 211 | 251 | 409 | 2008;
 type Dimensions = Readonly<Record<string, readonly (string | number)[]>>;
 type Sort = { rnr: number; direction: 'ASC' | 'DESC' };
@@ -39,15 +32,12 @@ const responseSchema = z.object({
   rows: z.array(z.array(z.unknown())).optional(),
 });
 
-function contract(message: string) {
-  return serializationError(message, { reason: 'upstream_contract' });
-}
 function parseJson(text: string): unknown {
   try {
     return JSON.parse(text);
   } catch {
     // Native JSON parser errors can include excerpts of upstream text.
-    throw contract('Parliament returned invalid JSON.');
+    upstreamContract('Parliament returned invalid JSON.');
   }
 }
 function canonical(path: string) {
@@ -56,7 +46,7 @@ function canonical(path: string) {
 function parseDelistings(text: string): Delistings {
   const paths = new Set<string>();
   if (!/^user-agent\s*:/im.test(text))
-    throw contract('Parliament returned an invalid robots policy.');
+    upstreamContract('Parliament returned an invalid robots policy.');
   for (const line of text.split('\n')) {
     const rule = /^\s*disallow\s*:\s*([^#\s]+)/i.exec(line)?.[1];
     if (rule && !rule.includes('*')) paths.add(canonical(rule).replace(/\$$/, ''));
@@ -84,20 +74,18 @@ function parseFilter(text: string): {
   rows: FilterRow[];
 } {
   const parsed = responseSchema.safeParse(parseJson(text));
-  if (!parsed.success) throw contract('Parliament returned an incomplete filter envelope.');
+  if (!parsed.success) upstreamContract('Parliament returned an incomplete filter envelope.');
   const { count, pages, lastSync, header, rows } = parsed.data;
-  if (!rows && count) throw contract('Parliament omitted the requested filter rows.');
+  if (!rows && count) upstreamContract('Parliament omitted the requested filter rows.');
   const keys = header.map((h) => h.feld_name || h.label);
-  const unique = new Set(keys);
-  if (unique.size !== keys.length) {
-    for (const key of keys) if (keys.indexOf(key) !== keys.lastIndexOf(key)) unique.delete(key);
-  }
+  // A name shared by several columns stays reachable only by its #rnr key.
+  const unique = new Set(keys.filter((key) => keys.indexOf(key) === keys.lastIndexOf(key)));
   const projected = (rows ?? []).map((cells) => {
     if (cells.length !== header.length)
-      throw contract('Parliament returned a row with an unexpected column count.');
+      upstreamContract('Parliament returned a row with an unexpected column count.');
     const row: FilterRow = Object.create(null);
     for (const [i, h] of header.entries()) {
-      row['#' + h.rnr] = cells[i];
+      row[`#${h.rnr}`] = cells[i];
       const key = keys[i];
       if (key && unique.has(key)) row[key] = cells[i];
     }
@@ -130,7 +118,7 @@ export class ParliamentSource {
   }
 
   async filter(id: FilterId, dimensions: Dimensions, query: FilterQuery, signal: AbortSignal) {
-    const url = new URL('/Filter/api/filter/data/' + id, ORIGIN);
+    const url = new URL(`/Filter/api/filter/data/${id}`, ORIGIN);
     url.searchParams.set('js', 'eval');
     if ('showAll' in query) url.searchParams.set('showAll', 'true');
     else {
@@ -151,10 +139,10 @@ export class ParliamentSource {
       signal,
       () => false,
     );
-    if (res.status === 404) throw contract('Parliament could not resolve filter ' + id + '.');
+    if (res.status === 404) upstreamContract(`Parliament could not resolve filter ${id}.`);
     const result = parseFilter(res.text);
     if ('showAll' in query && result.rows.length !== result.count)
-      throw contract('Parliament returned an incomplete full filter result.');
+      upstreamContract('Parliament returned an incomplete full filter result.');
     return result;
   }
 
@@ -178,7 +166,12 @@ export class ParliamentSource {
         });
     } else {
       const item = /^\/gegenstand\/(?:[IVXL]+|BR|PN|KN)\/([A-Z0-9-]+)\/[0-9]+$/.exec(path);
-      if (!/^\/person\/\d+$/.test(path) && !(item?.[1] && pageTypes.has(item[1])))
+      const sitting = trySittingPath(path);
+      if (
+        !/^\/person\/\d+$/.test(path) &&
+        sitting?.path !== path &&
+        !(item?.[1] && pageTypes.has(item[1]))
+      )
         throw validationError('Use an item, sitting or member path from search.', {
           reason: 'invalid_identifier',
         });

@@ -144,6 +144,151 @@ it('intersects Bundesrat mandate dates with the concurrent Nationalrat period', 
   expect(contentText(result)).not.toContain('Egon');
 });
 
+it('accepts an exact register club even when its selected scope is empty', async () => {
+  const club = 'Klub Liberales Forum';
+  stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(JSON.parse(String(init?.body))).toEqual({
+      'ATTR_JSON.mandate_detail.gremium_name': ['Nationalrat'],
+      'ATTR_JSON.mandate_detail.gp_text_full_short': [
+        'ab 24.10.2024: XXVIII. Gesetzgebungsperiode',
+      ],
+      'ATTR_JSON.mandate_detail.fraktion': [club],
+    });
+    return Response.json(filterEnvelope(['ATTR_JSON'], []));
+  });
+  const result = await runToolContract(searchMembers, { club, limit: 101, page: 5 });
+  expect(result.structuredContent).toMatchObject({
+    count: 0,
+    items: [],
+    limit: 100,
+    page: 5,
+    next_page: null,
+    filters: { club, chamber: 'NR', period: 'XXVIII' },
+  });
+  expect(contentText(result)).toContain(club);
+  expect(contentText(result)).toContain('No members matched NR in XXVIII');
+});
+
+it.each([
+  ['NR', 'XXVIII', 'FPÖ', 'Freiheitlicher Parlamentsklub', 'Nationalrat', '2024-10-24'],
+  ['NR', 'XXII', 'F-BZÖ', 'Freiheitlicher Parlamentsklub - BZÖ', 'Nationalrat', '2002-12-20'],
+  ['BR', 'XXVIII', 'FPÖ', 'Freiheitliche Bundesratsfraktion', 'Bundesrat', '2024-10-24'],
+] as const)(
+  'matches %s %s %s through its exact register name',
+  async (chamber, period, alias, club, label, from) => {
+    const eraLabel =
+      chamber === 'BR'
+        ? 'ab 19.12.1945: Bundesrat'
+        : period === 'XXII'
+          ? '20.12.2002 - 29.10.2006: XXII. GP'
+          : 'ab 24.10.2024: XXVIII. Gesetzgebungsperiode';
+    const matching = {
+      gremium_name: label,
+      gp_code: chamber === 'BR' ? 'BR' : period,
+      gp_text_full_short: eraLabel,
+      mandat_von: from,
+      fraktion: club,
+      wahlkreis_bundesland: 'Wien',
+    };
+    const splitAffiliations = [
+      { ...matching, wahlkreis_bundesland: 'Tirol' },
+      { ...matching, fraktion: 'Different club' },
+    ];
+    const row = (pad: number, name: string, mandate_detail: unknown[]) => [
+      name,
+      { pad_intern: pad, mandate_detail },
+    ];
+    const request = stubParliament((url, init) => {
+      if (url.pathname === '/robots.txt') return robots();
+      expect(JSON.parse(String(init?.body))).toEqual({
+        'ATTR_JSON.mandate_detail.gremium_name': [label],
+        'ATTR_JSON.mandate_detail.gp_text_full_short': [eraLabel],
+        'ATTR_JSON.mandate_detail.fraktion': [club],
+        'ATTR_JSON.mandate_detail.wahlkreis_bundesland': ['Wien'],
+      });
+      return Response.json(
+        filterEnvelope(
+          ['PERSON_NAME', 'ATTR_JSON'],
+          [
+            row(801, 'Matching member', [matching]),
+            row(802, 'Separate mandates', splitAffiliations),
+            ...(chamber === 'BR'
+              ? [
+                  row(803, 'Previous mandate', [
+                    { ...matching, mandat_von: '2023-01-01', mandat_bis: '2024-10-23' },
+                  ]),
+                ]
+              : []),
+          ],
+        ),
+      );
+    });
+    const filters = { chamber, period, bundesland: 'Wien' };
+    const aliasResult = await runToolContract(searchMembers, { ...filters, club: alias });
+    const exactResult = await runToolContract(searchMembers, { ...filters, club });
+    expect(aliasResult.structuredContent).toEqual(exactResult.structuredContent);
+    expect(aliasResult.structuredContent).toMatchObject({
+      count: 1,
+      filters: { chamber, period, club, bundesland: 'Wien' },
+      items: [{ pad: '801' }],
+    });
+    expect(contentText(aliasResult)).toBe(contentText(exactResult));
+    expect(contentText(aliasResult)).toContain(club);
+    expect(contentText(aliasResult)).not.toMatch(/Separate mandates|Previous mandate/);
+    if (chamber === 'NR' && period === 'XXVIII') {
+      const letter = await runToolContract(searchMembers, { ...filters, club: 'f' });
+      expect(letter.structuredContent).toEqual(exactResult.structuredContent);
+      expect(contentText(letter)).toBe(contentText(exactResult));
+    }
+    expect(request.mock.calls.filter(([url]) => String(url).includes('/data/409'))).toHaveLength(1);
+  },
+);
+
+it('reports every ambiguous register candidate and rejects an alias missing from the scope', async () => {
+  const request = stubParliament(() => robots());
+  const ambiguous = await runToolContract(searchMembers, { period: 'XXII', club: 'F' });
+  expect(ambiguous.structuredContent).toMatchObject({
+    error: {
+      code: JsonRpcErrorCode.ValidationError,
+      data: {
+        reason: 'invalid_filter',
+        candidates: ['Freiheitlicher Parlamentsklub', 'Freiheitlicher Parlamentsklub - BZÖ'],
+      },
+    },
+  });
+  expect(contentText(ambiguous)).toContain('Freiheitlicher Parlamentsklub - BZÖ');
+  const shared = await runToolContract(searchMembers, {
+    chamber: 'BR',
+    period: 'XXVIII',
+    club: 'GRÜNE',
+  });
+  expect(shared.structuredContent).toMatchObject({
+    error: {
+      data: {
+        reason: 'invalid_filter',
+        candidates: [
+          'Bundesratsfraktion der Grünen; Grüne Fraktion im Bundesrat',
+          'Grüne Fraktion im Bundesrat',
+        ],
+      },
+    },
+  });
+  expect(contentText(shared)).toContain(
+    'Bundesratsfraktion der Grünen; Grüne Fraktion im Bundesrat',
+  );
+  const absent = await runToolContract(searchMembers, {
+    chamber: 'BR',
+    period: 'XXVIII',
+    club: 'NEOS',
+  });
+  expect(absent.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.ValidationError, data: { reason: 'invalid_filter' } },
+  });
+  expect(contentText(absent)).toContain('Use exact member values');
+  expect(request).not.toHaveBeenCalled();
+});
+
 it('returns recovery for invalid dimensions and malformed roster rows', async () => {
   const invalidAttributes = 'fixture member attributes';
   const request = stubParliament((url) =>

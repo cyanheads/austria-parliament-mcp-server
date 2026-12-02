@@ -1,4 +1,4 @@
-/** @fileoverview Parliament link, text and Austrian calendar projections. */
+/** @fileoverview Parliament link, text, Austrian calendar and rendering helpers, plus the upstream contract failure. */
 import { serializationError } from '@cyanheads/mcp-ts-core/errors';
 import { escapeMarkdownInline, markdownLink } from '@cyanheads/mcp-ts-core/utils';
 import { load } from 'cheerio';
@@ -6,7 +6,10 @@ import { ORIGIN } from './parliament-origin.js';
 import { restrictedCitation, restrictedTarget } from './restricted-record.js';
 import type { Delistings } from './source.js';
 
-export { ORIGIN };
+/** Throw the typed failure for a Parliament payload that breaks its observed contract. */
+export function upstreamContract(message: string): never {
+  throw serializationError(message, { reason: 'upstream_contract' });
+}
 
 export function absoluteUrl(value: string): string | null {
   if (!value.trim()) return null;
@@ -75,17 +78,23 @@ export function isoDate(value: string | null | undefined): string | null {
     : null;
 }
 
+/** Convert a validated ISO date for an exclusive Parliament endpoint. */
+export function exclusiveDateEnd(date: string): string {
+  // Parliament rejects dates with years longer than four digits.
+  if (date === '9999-12-31') return `${date}T23:59:59.999`;
+  const next = new Date(date);
+  next.setUTCDate(next.getUTCDate() + 1);
+  return next.toISOString().slice(0, 10);
+}
+
 const austria = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/Vienna',
   timeZoneName: 'longOffset',
 });
 export function viennaTimestamp(value: string): string {
   const stamp = value.trim().replace(' ', 'T');
-  const utc = Date.parse(stamp + 'Z');
-  if (!Number.isFinite(utc))
-    throw serializationError('Invalid Parliament synchronization timestamp.', {
-      reason: 'upstream_contract',
-    });
+  const utc = Date.parse(`${stamp}Z`);
+  if (!Number.isFinite(utc)) upstreamContract('Invalid Parliament synchronization timestamp.');
   const offsetAt = (ms: number) =>
     austria
       .formatToParts(ms)
@@ -94,8 +103,7 @@ export function viennaTimestamp(value: string): string {
   const initial = offsetAt(utc);
   const hours = Number(initial?.slice(0, 3));
   const offset = offsetAt(utc - hours * 3_600_000);
-  if (!offset)
-    throw serializationError('Invalid Austrian time offset.', { reason: 'upstream_contract' });
+  if (!offset) upstreamContract('Invalid Austrian time offset.');
   return stamp + offset;
 }
 
@@ -103,7 +111,8 @@ export function viennaTimestamp(value: string): string {
 export function formatRecord(result: object): { type: 'text'; text: string }[] {
   const lines: string[] = [];
   function render(value: unknown, depth: number, key?: string) {
-    const prefix = '  '.repeat(depth) + '- ' + (key ? escapeMarkdownInline(key) + ': ' : '');
+    const label = key ? `${escapeMarkdownInline(key)}: ` : '';
+    const prefix = `${'  '.repeat(depth)}- ${label}`;
     if (value !== null && typeof value === 'object') {
       const entries = Object.entries(value);
       lines.push(prefix + (entries.length ? '' : Array.isArray(value) ? '[]' : '{}'));
@@ -112,7 +121,7 @@ export function formatRecord(result: object): { type: 'text'; text: string }[] {
     } else if (typeof value === 'string' && /^https?:\/\/[^\s]+$/.test(value)) {
       lines.push(prefix + markdownLink(value, value));
     } else if (key === 'markdown' && typeof value === 'string') {
-      lines.push(prefix + '\n\n' + value + '\n');
+      lines.push(`${prefix}\n\n${value}\n`);
     } else {
       lines.push(
         prefix + (typeof value === 'string' ? escapeMarkdownInline(value) : String(value)),

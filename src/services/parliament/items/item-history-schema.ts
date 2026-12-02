@@ -27,7 +27,7 @@ export const sourceVote = z.object({
   infavor: z.boolean().nullish(),
   text: optionalText,
 });
-export const sourceStage = z.object({
+const sourceStage = z.object({
   text: optionalText,
   date: optionalText,
   priority: numeric.nullish(),

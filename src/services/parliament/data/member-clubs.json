@@ -1,0 +1,537 @@
+{
+  "sources": [
+    "https://www.parlament.gv.at/Filter/api/filter/data/409",
+    "https://www.parlament.gv.at/person/14854",
+    "https://www.parlament.gv.at/person/83119"
+  ],
+  "entries": [
+    {
+      "chamber": "BR",
+      "code": "A",
+      "name": "ohne Fraktionszugehörigkeit",
+      "short_name": "OF",
+      "periods": [
+        "BR1",
+        "BR2",
+        "I",
+        "II",
+        "III",
+        "IV",
+        "VI",
+        "VII",
+        "XVIII",
+        "XIX",
+        "XXII",
+        "XXIII",
+        "XXIV",
+        "XXV",
+        "XXVI",
+        "XXVII",
+        "XXVIII"
+      ]
+    },
+    {
+      "chamber": "BR",
+      "code": "C",
+      "name": "Christlichsoziale Fraktion im Bundesrate",
+      "periods": ["BR1", "I", "II", "III", "IV"]
+    },
+    {
+      "chamber": "BR",
+      "code": "D",
+      "name": "Bundesratsfraktion der Großdeutschen Volkspartei",
+      "periods": ["BR1", "I", "II", "III", "IV"]
+    },
+    {
+      "chamber": "BR",
+      "code": "F",
+      "name": "Fraktion der Freiheitlichen Bundesräte",
+      "periods": ["BR2", "XVII", "XVIII", "XIX", "XX", "XXI", "XXII"]
+    },
+    {
+      "chamber": "BR",
+      "code": "F",
+      "name": "Freiheitliche Bundesratsfraktion",
+      "periods": ["BR2", "XXIV", "XXV", "XXVI", "XXVII", "XXVIII"]
+    },
+    {
+      "chamber": "BR",
+      "code": "G",
+      "name": "Bundesratsfraktion der Grünen; Grüne Fraktion im Bundesrat",
+      "periods": ["BR2", "XXVII", "XXVIII"]
+    },
+    {
+      "chamber": "BR",
+      "code": "G",
+      "name": "Bundesratsfraktion der Grünen",
+      "periods": ["BR2", "XXI", "XXII", "XXIII", "XXIV", "XXV", "XXVI", "XXVII"]
+    },
+    {
+      "chamber": "BR",
+      "code": "G",
+      "name": "Grüne Fraktion im Bundesrat",
+      "periods": ["BR2", "XXVII", "XXVIII"]
+    },
+    {
+      "chamber": "BR",
+      "code": "N",
+      "name": "Nationalsozialistische Deutsche Arbeiterpartei",
+      "periods": ["BR1", "IV"]
+    },
+    {
+      "chamber": "BR",
+      "code": "S",
+      "name": "Bundesratsfraktion der SPÖ",
+      "periods": [
+        "BR2",
+        "V",
+        "VI",
+        "VII",
+        "VIII",
+        "IX",
+        "X",
+        "XI",
+        "XII",
+        "XIII",
+        "XIV",
+        "XV",
+        "XVI",
+        "XVII",
+        "XVIII",
+        "XIX",
+        "XX",
+        "XXI",
+        "XXII",
+        "XXIII",
+        "XXIV",
+        "XXV",
+        "XXVI",
+        "XXVII",
+        "XXVIII"
+      ]
+    },
+    {
+      "chamber": "BR",
+      "code": "S",
+      "name": "Fraktion der Sozialdemokratischen Bundesratsmitglieder",
+      "periods": ["BR1", "I", "II", "III", "IV"]
+    },
+    {
+      "chamber": "BR",
+      "code": "U",
+      "name": "Bundesratsfraktion der WdU",
+      "periods": ["BR2", "V", "VI", "VII", "VIII"]
+    },
+    {
+      "chamber": "BR",
+      "code": "V",
+      "name": "Bundesratsfraktion der ÖVP",
+      "periods": [
+        "BR2",
+        "V",
+        "VI",
+        "VII",
+        "VIII",
+        "IX",
+        "X",
+        "XI",
+        "XII",
+        "XIII",
+        "XIV",
+        "XV",
+        "XVI",
+        "XVII",
+        "XVIII",
+        "XIX",
+        "XX",
+        "XXI",
+        "XXII",
+        "XXIII",
+        "XXIV",
+        "XXV",
+        "XXVI",
+        "XXVII",
+        "XXVIII"
+      ]
+    },
+    {
+      "chamber": "KN",
+      "code": "A",
+      "name": "ohne Klubzugehörigkeit",
+      "short_name": "OK",
+      "periods": ["KN"]
+    },
+    {
+      "chamber": "KN",
+      "code": "C",
+      "name": "Christlichsoziale Vereinigung deutscher Abgeordneter",
+      "periods": ["KN"]
+    },
+    {
+      "chamber": "KN",
+      "code": "D",
+      "name": "Großdeutsche Vereinigung",
+      "periods": ["KN"]
+    },
+    {
+      "chamber": "KN",
+      "code": "S",
+      "name": "Sozialdemokratische Vereinigung",
+      "periods": ["KN"]
+    },
+    {
+      "chamber": "NR",
+      "code": "A",
+      "name": "ohne Klubzugehörigkeit",
+      "short_name": "OK",
+      "periods": [
+        "I",
+        "IV",
+        "VI",
+        "VII",
+        "X",
+        "XV",
+        "XVII",
+        "XVIII",
+        "XX",
+        "XXIII",
+        "XXIV",
+        "XXV",
+        "XXVI",
+        "XXVII",
+        "XXVIII"
+      ]
+    },
+    {
+      "chamber": "NR",
+      "code": "B",
+      "name": "Parlamentsklub des BZÖ",
+      "periods": ["XXIII", "XXIV"]
+    },
+    {
+      "chamber": "NR",
+      "code": "C",
+      "name": "Christlichsoziale Vereinigung deutscher Abgeordneter im österreichischen Parlamente",
+      "periods": ["I", "II", "III", "IV"]
+    },
+    {
+      "chamber": "NR",
+      "code": "D",
+      "name": "Großdeutsche Volkspartei",
+      "periods": ["IV"]
+    },
+    {
+      "chamber": "NR",
+      "code": "D",
+      "name": "Verband der Abgeordneten der Großdeutschen Volkspartei",
+      "periods": ["I", "II", "III"]
+    },
+    {
+      "chamber": "NR",
+      "code": "F",
+      "name": "Freiheitlicher Parlamentsklub - BZÖ",
+      "short_name": "F-BZÖ",
+      "periods": ["XXII"]
+    },
+    {
+      "chamber": "NR",
+      "code": "F",
+      "name": "Freiheitlicher Parlamentsklub",
+      "periods": ["XXII", "XXIII", "XXIV", "XXV", "XXVI", "XXVII", "XXVIII"]
+    },
+    {
+      "chamber": "NR",
+      "code": "F",
+      "name": "Klub der Freiheitlichen Partei Österreichs",
+      "periods": [
+        "VIII",
+        "IX",
+        "X",
+        "XI",
+        "XII",
+        "XIII",
+        "XIV",
+        "XV",
+        "XVI",
+        "XVII",
+        "XVIII",
+        "XX",
+        "XXI"
+      ]
+    },
+    {
+      "chamber": "NR",
+      "code": "F",
+      "name": "Klub der Freiheitlichen",
+      "periods": ["XIX"]
+    },
+    {
+      "chamber": "NR",
+      "code": "G",
+      "name": "Der Grüne Klub - Klub der Grün-Alternativen Abgeordneten",
+      "periods": ["XVII", "XVIII"]
+    },
+    {
+      "chamber": "NR",
+      "code": "G",
+      "name": "Der Grüne Klub im Parlament - Klub der Grünen Abgeordneten zum Nationalrat, Bundesrat und Europäischen Parlament",
+      "periods": ["XXIV", "XXV", "XXVII", "XXVIII"]
+    },
+    {
+      "chamber": "NR",
+      "code": "G",
+      "name": "Der Grüne Klub",
+      "periods": ["XIX", "XX", "XXI", "XXII", "XXIII"]
+    },
+    {
+      "chamber": "NR",
+      "code": "H",
+      "name": "Parlamentarischer Klub des Heimatblocks",
+      "periods": ["IV"]
+    },
+    {
+      "chamber": "NR",
+      "code": "J",
+      "name": "Parlamentsklub JETZT",
+      "periods": ["XXVI"]
+    },
+    {
+      "chamber": "NR",
+      "code": "K",
+      "name": "Klub der Kommunisten und Linkssozialisten",
+      "periods": ["VIII"]
+    },
+    {
+      "chamber": "NR",
+      "code": "K",
+      "name": "Parlamentsklub der Kommunistischen Partei Österreichs",
+      "periods": ["V"]
+    },
+    {
+      "chamber": "NR",
+      "code": "L",
+      "name": "Abgeordnetenverband des Landbundes für Österreich",
+      "periods": ["II", "III", "IV"]
+    },
+    {
+      "chamber": "NR",
+      "code": "L",
+      "name": "Klub des Linksblocks (Kommunisten und Linkssozialisten)",
+      "periods": ["VI"]
+    },
+    {
+      "chamber": "NR",
+      "code": "L",
+      "name": "Klub Liberales Forum",
+      "periods": ["XVIII"]
+    },
+    {
+      "chamber": "NR",
+      "code": "L",
+      "name": "Parlamentsklub des Liberalen Forums",
+      "periods": ["XIX"]
+    },
+    {
+      "chamber": "NR",
+      "code": "L",
+      "name": "Parlamentsklub Liberales Forum",
+      "periods": ["XX"]
+    },
+    {
+      "chamber": "NR",
+      "code": "N",
+      "name": "Klub von NEOS und LIF",
+      "short_name": "NEOS-LIF",
+      "periods": ["XXV"]
+    },
+    {
+      "chamber": "NR",
+      "code": "N",
+      "name": "Klub von NEOS; NEOS Parlamentsklub",
+      "periods": ["XXVI"]
+    },
+    {
+      "chamber": "NR",
+      "code": "N",
+      "name": "Klub von NEOS",
+      "periods": ["XXV"]
+    },
+    {
+      "chamber": "NR",
+      "code": "N",
+      "name": "NEOS Parlamentsklub",
+      "periods": ["XXVI", "XXVII", "XXVIII"]
+    },
+    {
+      "chamber": "NR",
+      "code": "O",
+      "name": "Klub der Österreichischen Volksopposition",
+      "periods": ["VII"]
+    },
+    {
+      "chamber": "NR",
+      "code": "P",
+      "name": "Liste Pilz",
+      "periods": ["XXVI"]
+    },
+    {
+      "chamber": "NR",
+      "code": "S",
+      "name": "Die Sozialdemokratische Parlamentsfraktion - Klub der sozialdemokratischen Abgeordneten zum Nationalrat, Bundesrat und Europäischen Parlament",
+      "periods": ["XX", "XXI", "XXII", "XXIII", "XXIV", "XXV", "XXVI", "XXVII", "XXVIII"]
+    },
+    {
+      "chamber": "NR",
+      "code": "S",
+      "name": "Klub der Sozialistischen Abgeordneten und Bundesräte; Sozialdemokratische Parlamentsfraktion - Klub der sozialdemokratischen Abgeordneten und Bundesräte",
+      "periods": ["XVIII"]
+    },
+    {
+      "chamber": "NR",
+      "code": "S",
+      "name": "Klub der Sozialistischen Abgeordneten und Bundesräte",
+      "periods": ["XI", "XII", "XIII", "XIV", "XV", "XVI", "XVII", "XVIII"]
+    },
+    {
+      "chamber": "NR",
+      "code": "S",
+      "name": "Klub der Sozialistischen Partei Österreichs; Klub der Sozialistischen Abgeordneten und Bundesräte",
+      "periods": ["X"]
+    },
+    {
+      "chamber": "NR",
+      "code": "S",
+      "name": "Klub der Sozialistischen Partei Österreichs",
+      "periods": ["VI", "VII", "VIII", "IX", "X"]
+    },
+    {
+      "chamber": "NR",
+      "code": "S",
+      "name": "Parlamentsklub der Sozialistischen Partei Österreichs; Klub der Sozialistischen Partei Österreichs",
+      "periods": ["V"]
+    },
+    {
+      "chamber": "NR",
+      "code": "S",
+      "name": "Parlamentsklub der Sozialistischen Partei Österreichs",
+      "periods": ["V"]
+    },
+    {
+      "chamber": "NR",
+      "code": "S",
+      "name": "Sozialdemokratische Parlamentsfraktion - Klub der sozialdemokratischen Abgeordneten und Bundesräte",
+      "periods": ["XVIII", "XIX"]
+    },
+    {
+      "chamber": "NR",
+      "code": "S",
+      "name": "Verband der Sozialdemokratischen Abgeordneten zum Nationalrat Deutschösterreichs",
+      "periods": ["II", "III"]
+    },
+    {
+      "chamber": "NR",
+      "code": "S",
+      "name": "Verband der Sozialdemokratischen Abgeordneten zum Nationalrat",
+      "periods": ["I", "IV"]
+    },
+    {
+      "chamber": "NR",
+      "code": "T",
+      "name": "Parlamentsklub Team Stronach",
+      "periods": ["XXIV", "XXV"]
+    },
+    {
+      "chamber": "NR",
+      "code": "U",
+      "name": "Klub der Unabhängigen; Klub der Wahlpartei der Unabhängigen",
+      "periods": ["VI"]
+    },
+    {
+      "chamber": "NR",
+      "code": "U",
+      "name": "Klub der Unabhängigen",
+      "periods": ["VI"]
+    },
+    {
+      "chamber": "NR",
+      "code": "U",
+      "name": "Klub der Wahlpartei der Unabhängigen",
+      "periods": ["VII"]
+    },
+    {
+      "chamber": "NR",
+      "code": "V",
+      "name": "Klub der Österreichischen Volkspartei; Parlamentsklub der Österreichischen Volkspartei",
+      "periods": ["X"]
+    },
+    {
+      "chamber": "NR",
+      "code": "V",
+      "name": "Klub der Österreichischen Volkspartei",
+      "periods": ["VI", "VII", "VIII", "IX", "X"]
+    },
+    {
+      "chamber": "NR",
+      "code": "V",
+      "name": "Parlamentsklub der Österreichischen Volkspartei; Klub der Österreichischen Volkspartei",
+      "periods": ["V"]
+    },
+    {
+      "chamber": "NR",
+      "code": "V",
+      "name": "Parlamentsklub der Österreichischen Volkspartei",
+      "periods": [
+        "V",
+        "XI",
+        "XII",
+        "XIII",
+        "XIV",
+        "XV",
+        "XVI",
+        "XVII",
+        "XVIII",
+        "XIX",
+        "XX",
+        "XXI",
+        "XXII",
+        "XXIII",
+        "XXIV",
+        "XXV",
+        "XXVI",
+        "XXVII",
+        "XXVIII"
+      ]
+    },
+    {
+      "chamber": "NR",
+      "code": "W",
+      "name": "Verband der Abgeordneten des Nationalen Wirtschaftsblocks",
+      "periods": ["IV"]
+    },
+    {
+      "chamber": "PN",
+      "code": "A",
+      "name": "ohne Klubzugehörigkeit",
+      "short_name": "OK",
+      "periods": ["PN"]
+    },
+    {
+      "chamber": "PN",
+      "code": "C",
+      "name": "Christlichsoziale Vereinigung deutscher Abgeordneter",
+      "periods": ["PN"]
+    },
+    {
+      "chamber": "PN",
+      "code": "D",
+      "name": "Verband der deutschnationalen Parteien und weitere deutschnationale Klubs",
+      "periods": ["PN"]
+    },
+    {
+      "chamber": "PN",
+      "code": "S",
+      "name": "Sozialdemokratische Vereinigung",
+      "periods": ["PN"]
+    }
+  ]
+}

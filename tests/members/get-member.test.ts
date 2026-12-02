@@ -3,12 +3,14 @@ import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, expect, it, vi } from 'vitest';
 import { getMember } from '@/mcp-server/tools/definitions/get-member.tool.js';
+import { sittingPath } from '@/services/parliament/proceedings/sitting-path.js';
+import { periodCode } from '@/services/parliament/reference-data.js';
 import { contentText, filterEnvelope, origin, robots, stubParliament } from '../source/fixtures.js';
 
 afterEach(() => vi.unstubAllGlobals());
 
 it('projects licensed person fields and orders speeches by recorded position across pages', async () => {
-  const sitting = '<a href="/sitzung/XXVIII/NRSITZ/8">8. Sitzung</a>';
+  const sitting = '<a href="/sitzung/XXVIII/NRSITZ/8?selectedStage=111">8. Sitzung</a>';
   const protocol = '/dokument/XXVIII/NRSITZ/8/fname.html';
   const video = '/aktuelles/mediathek/abc?TS=1764601240';
   const request = stubParliament((url, init) => {
@@ -96,6 +98,7 @@ it('projects licensed person fields and orders speeches by recorded position acr
         {
           chamber: 'NR',
           agenda_label: 'Budgetdebatte',
+          sitting_url: `${origin}/gegenstand/XXVIII/NRSITZ/8`,
           protocol_url: `${origin + protocol}#RN/95`,
         },
       ],
@@ -104,6 +107,14 @@ it('projects licensed person fields and orders speeches by recorded position acr
   expect(contentText(first)).toContain('Redakteurin');
   expect(contentText(first)).toContain('Budgetdebatte');
   expect(contentText(first)).toContain('#RN/95>)');
+  expect(contentText(first)).toContain(`${origin}/gegenstand/XXVIII/NRSITZ/8>`);
+  expect(contentText(first)).not.toContain('selectedStage');
+  const projected = getMember.output.parse(first.structuredContent);
+  const period = projected.mandates?.[0]?.period;
+  const url = projected.speeches?.items[1]?.sitting_url;
+  if (!period || !url) throw new Error('Expected a mandate period and sitting URL.');
+  expect(periodCode(period)).toBe('XXVIII');
+  expect(sittingPath(url).number).toBe(8);
   expect(JSON.stringify(first)).not.toMatch(/Excluded contact|mediathek\/abc/);
   const second = await runToolContract(getMember, { ...input, page: 2 });
   expect(second.structuredContent).toMatchObject({
@@ -124,6 +135,78 @@ it('projects licensed person fields and orders speeches by recorded position acr
   });
   expect(contentText(tail)).toContain('clamped to 100');
   expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('accepts a published dotted mandate period as a period selector', () => {
+  expect(periodCode('XXVIII.')).toBe(periodCode('XXVIII'));
+  for (const value of ['XXVIII..', 'XXX.', '28.', 'XXVII.–XXVIII.']) {
+    expect(() => periodCode(value)).toThrow('Unknown period');
+  }
+});
+
+it('emits only recognized official sitting URLs and withholds delisted sittings', async () => {
+  vi.resetModules();
+  const { getMember: isolatedTool } = await import(
+    '@/mcp-server/tools/definitions/get-member.tool.js'
+  );
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots('/gegenstand/XXVIII/NRSITZ/9');
+    if (url.pathname === '/person/807') {
+      return Response.json({
+        content: { headingbox: { title: 'Test member' }, personInfo: { pad_intern: 807 } },
+      });
+    }
+    return Response.json(
+      filterEnvelope(
+        ['GREMIUM', 'GP_CODE', 'SITZUNG', 'fromDate'],
+        [
+          [
+            'N',
+            'XXVIII',
+            '<a href="/sitzung/XXVIII/NRSITZ/9?selectedStage=1">9. Sitzung</a>',
+            '1.12.2025',
+          ],
+          [
+            'N',
+            'XXVIII',
+            '<a href="https://example.org/sitzung/XXVIII/NRSITZ/8">Foreign sitting</a>',
+            '1.12.2025',
+          ],
+          [
+            'N',
+            'XXVIII',
+            '<a href="/sitzung/XXVIII/INVALID/8?selectedStage=1">Unknown sitting</a>',
+            '1.12.2025',
+          ],
+          [
+            'N',
+            'XXVIII',
+            '<a href="/sitzung/XXVIII/NRSITZ/7?selectedStage=1">7. Sitzung</a>',
+            '1.12.2025',
+          ],
+        ],
+      ),
+    );
+  });
+  const result = await runToolContract(isolatedTool, { pad: '807', include_speeches: true });
+  expect(result.structuredContent).toMatchObject({
+    speeches: {
+      count: 4,
+      withheld: 1,
+      withheld_reason: 'delisted',
+      items: expect.arrayContaining([
+        expect.objectContaining({ sitting: 'Foreign sitting', sitting_url: null }),
+        expect.objectContaining({ sitting: 'Unknown sitting', sitting_url: null }),
+        expect.objectContaining({
+          sitting: '7. Sitzung',
+          sitting_url: `${origin}/gegenstand/XXVIII/NRSITZ/7`,
+        }),
+      ]),
+    },
+  });
+  const rendered = contentText(result);
+  expect(rendered).toContain(`${origin}/gegenstand/XXVIII/NRSITZ/7>`);
+  expect(rendered).not.toMatch(/example\.org|NRSITZ\/9|INVALID\/8/);
 });
 
 it('distinguishes a missing person from an incompatible record and invalid input', async () => {

@@ -94,7 +94,7 @@ it('sends exact index dimensions and projects the bill vote, status, and license
       VHG: ['RV'],
       DOKTYP: ['RV'],
       GP_CODE: ['XXVIII'],
-      DATUM_VON: ['2026-06-01', '2026-06-30'],
+      DATUM_VON: ['2026-06-01', '2026-07-01'],
       THEMEN: ['Bildung'],
       SW: ['Förderung'],
       EUROVOC: ['Berufsausbildung'],
@@ -156,7 +156,7 @@ it('withholds a full candidate page, then returns the next page and the count pa
       NRBR: ['BR'],
       VHG: ['ANTR-BR'],
       DOKTYP: ['A(E)-BR'],
-      DATUM_VON: ['2026-01-01', ''],
+      DATUM_VON: ['2026-01-01', '9999-12-31'],
       INRNUM: ['438', '439'],
     });
     switch (url.searchParams.get('page')) {
@@ -291,7 +291,8 @@ it('probes counts before title matching and folds German text across the complet
     const selector = JSON.parse(String(init?.body));
     expect(selector.VHG).toEqual(['RV', 'ANTR', 'AUB', 'BNR', 'PET']);
     expect(selector.GP_CODE).toBeUndefined();
-    expect(selector.DATUM_VON).toEqual(['', '2026-06-30']);
+    expect(selector.DATUM_VON).toEqual(['', '2026-07-01']);
+    expect(selector.STATUS).toEqual(['2', '5']);
     if (url.searchParams.has('showAll'))
       return index([
         bill(1, 8, 'Unrelated'),
@@ -302,18 +303,21 @@ it('probes counts before title matching and folds German text across the complet
     return index([bill(1, 8, 'Unrelated')], 3, 3);
   });
   const input = {
-    chamber: 'NR',
+    chamber: 'NR' as const,
     title_contains: 'FORDERUNG',
     date_to: '2026-06-30',
+    status: [2, 5],
     limit: 1,
-  } as const;
+  };
   const first = await runToolContract(searchItems, input);
   expect(first.structuredContent).toMatchObject({
     count: 2,
     next_page: 2,
+    filters: { status: [2, 5] },
     items: [{ id: 'XXVIII/I/3' }],
   });
   expect(contentText(first)).toContain('Weitere Förderung');
+  expect(contentText(first)).toMatch(/status/i);
   const second = await runToolContract(searchItems, { ...input, page: 2 });
   expect(second.structuredContent).toMatchObject({
     count: 2,
@@ -330,7 +334,7 @@ it('echoes an empty dated scope and explains case-sensitive term selection', asy
     expect(JSON.parse(String(init?.body))).toEqual({
       NRBR: ['NR'],
       VHG: ['PET'],
-      DATUM_VON: ['2026-01-01', ''],
+      DATUM_VON: ['2026-01-01', '9999-12-31'],
       SW: ['EXAKT'],
       EUROVOC: ['Arbeit'],
     });
@@ -350,6 +354,46 @@ it('echoes an empty dated scope and explains case-sensitive term selection', asy
     notices: expect.arrayContaining([expect.stringContaining('exact, case-sensitive')]),
   });
   expect(contentText(result)).toContain('exact, case-sensitive');
+});
+
+it('includes entries on a same-day range and echoes the original date', async () => {
+  stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    const { DATUM_VON } = JSON.parse(String(init?.body));
+    return index(DATUM_VON[1] === '2026-06-18' ? [bill(735, 900)] : []);
+  });
+  const result = await runToolContract(searchItems, {
+    type: 'government_bill',
+    date_from: '2026-06-17',
+    date_to: '2026-06-17',
+  });
+  expect(result.structuredContent).toMatchObject({
+    count: 1,
+    items: [{ id: 'XXVIII/I/735', entry_date: '2026-06-17' }],
+    filters: { date_from: '2026-06-17', date_to: '2026-06-17' },
+  });
+  expect(contentText(result)).toContain('735 d.B.');
+  expect(contentText(result)).not.toContain('2026-06-18');
+});
+
+it('keeps the maximum ISO date inside the search window', async () => {
+  const lastDay = bill(735, 900);
+  lastDay[8] = '9999-12-31';
+  stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    const { DATUM_VON } = JSON.parse(String(init?.body));
+    return index(DATUM_VON[1] === '9999-12-31T23:59:59.999' ? [lastDay] : []);
+  });
+  const result = await runToolContract(searchItems, {
+    type: 'government_bill',
+    date_to: '9999-12-31',
+  });
+  expect(result.structuredContent).toMatchObject({
+    count: 1,
+    items: [{ id: 'XXVIII/I/735', entry_date: '9999-12-31' }],
+    filters: { date_to: '9999-12-31' },
+  });
+  expect(contentText(result)).not.toContain('23:59:59.999');
 });
 
 it('treats blank optional form fields like omitted search selectors', async () => {
@@ -421,7 +465,9 @@ it('rejects oversized title scopes before a full download', async () => {
 });
 
 it('returns a recoverable contract error for a row outside the selected subtype', async () => {
-  stubParliament((url) => (url.pathname === '/robots.txt' ? robots() : index([motion(438, 4)])));
+  const wrongScope = motion(438, 4);
+  wrongScope[1] = 'unknown upstream notation';
+  stubParliament((url) => (url.pathname === '/robots.txt' ? robots() : index([wrongScope])));
   const result = await runToolContract(searchItems, { type: 'government_bill' });
   expect(result.structuredContent).toMatchObject({
     error: {
@@ -430,4 +476,47 @@ it('returns a recoverable contract error for a row outside the selected subtype'
     },
   });
   expect(contentText(result)).toContain('retain the request ID');
+});
+
+it.each([{ status: [] }, { status: [0] }, { status: [6] }])(
+  'rejects invalid status selection (%j)',
+  async (input) => {
+    const request = stubParliament(() => {
+      throw new Error('Unexpected request');
+    });
+    const result = await runToolContract(searchItems, input);
+    expect(result.structuredContent).toMatchObject({
+      error: { code: -32602, data: { reason: 'invalid_arguments' } },
+    });
+    expect(contentText(result)).toContain('status');
+    expect(request).not.toHaveBeenCalled();
+  },
+);
+
+it('discloses an unrecognized citation on its title-matched candidate page', async () => {
+  const unknown = bill(3, 13, 'Förderung');
+  unknown[1] = 'unknown upstream notation';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    if (url.searchParams.has('showAll')) return index([unknown, bill(2, 9)]);
+    return index([unknown], 2, 2);
+  });
+  const input = { type: 'government_bill', title_contains: 'FORDERUNG', limit: 1 } as const;
+  const first = await runToolContract(searchItems, input);
+  expect(first.structuredContent).toMatchObject({
+    count: 2,
+    items: [],
+    next_page: 2,
+    notices: ['Withheld 1 candidate with an unrecognized Parliament citation.'],
+  });
+  expect(contentText(first)).toContain('unrecognized Parliament citation');
+  expect(contentText(first)).not.toContain('unknown upstream notation');
+  const second = await runToolContract(searchItems, { ...input, page: 2 });
+  expect(second.structuredContent).toMatchObject({
+    count: 2,
+    items: [{ id: 'XXVIII/I/2' }],
+    notices: [],
+    next_page: null,
+  });
+  expect(contentText(second)).toContain('2 d.B.');
 });

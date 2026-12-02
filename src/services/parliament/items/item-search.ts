@@ -2,9 +2,18 @@
 import { z } from '@cyanheads/mcp-ts-core';
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../blank-as-unset.js';
-import { fold, isoDate, ORIGIN, textOf, viennaTimestamp } from '../common.js';
+import {
+  exclusiveDateEnd,
+  fold,
+  isoDate,
+  textOf,
+  upstreamContract,
+  viennaTimestamp,
+} from '../common.js';
+import { ORIGIN } from '../parliament-origin.js';
 import {
   CURRENT_PERIOD,
+  clubAlias,
   clubs,
   itemTypes,
   periodCode,
@@ -13,14 +22,7 @@ import {
   topics,
 } from '../reference-data.js';
 import { type FilterRow, getSource } from '../source.js';
-import {
-  type Chamber,
-  type Family,
-  familyOf,
-  itemPath,
-  safeCitation,
-  upstreamContract,
-} from './item-identity.js';
+import { type Chamber, type Family, familyOf, itemPath, safeCitation } from './item-identity.js';
 
 const positiveNumber = z.number().int().positive();
 const exactTerm = z.string().min(1);
@@ -44,7 +46,11 @@ export const itemSearchInput = z.strictObject({
   ),
   period: blankAsUnset(
     z.union([
-      z.string().trim().min(1).describe('Roman period code or digit string.'),
+      z
+        .string()
+        .trim()
+        .min(1)
+        .describe('Roman period code such as XXVIII or XXVIII., or digit string.'),
       positiveNumber.describe('Arabic legislative period number.'),
     ]),
   ).describe(
@@ -56,6 +62,13 @@ export const itemSearchInput = z.strictObject({
   date_to: blankAsUnset(z.iso.date()).describe(
     'Latest Austrian entry date, inclusive, YYYY-MM-DD.',
   ),
+  status: z
+    .array(z.literal(statusesAndPhases.statuses.map(({ code }) => code)))
+    .min(1)
+    .optional()
+    .describe(
+      'Match any of these procedural status codes from atparl_list_reference topic status_and_phases, family status.',
+    ),
   topic: blankAsUnset(exactTerm).describe(
     'Exact German topic from atparl_list_reference with topic topics.',
   ),
@@ -103,7 +116,12 @@ const searchRow = z
         label: z.string().nullable().describe('Verified German label for the status.'),
       })
       .describe('Current status as indexed.'),
-    phase: z.string().nullable().describe('Indexed phase code.'),
+    phase: z
+      .string()
+      .nullable()
+      .describe(
+        'Legacy PHASEN_BIS value from the index, observed as a zero-padded status code. Use status.code for indexed status and atparl_get_item phases[].id for legislative history phases.',
+      ),
     topics: z
       .array(z.string().describe('Exact German topic accepted by the topic filter.'))
       .describe('Published topics.'),
@@ -252,20 +270,6 @@ function resolveClub(value: string, chambers: Chamber[], period: string | undefi
   return match;
 }
 
-export function clubAlias(
-  value: string,
-  chamber: Chamber,
-  period: string,
-  byCode: boolean,
-): { code: string | null; name: string } {
-  const options = Object.entries(clubs).find(([key]) => key === period)?.[1][chamber] ?? [];
-  if (!byCode)
-    return { name: value, code: options.find((club) => club.short_name === value)?.code ?? null };
-  const matches = options.filter((club) => club.code === value);
-  const name = matches.length === 1 ? matches[0]?.short_name : null;
-  return { name: name ?? value, code: value };
-}
-
 const stringList = z.array(z.string());
 function list(value: unknown): string[] {
   if (value == null || value === '') return [];
@@ -313,9 +317,8 @@ function rowOf(raw: FilterRow, scope: SearchScope) {
     (scope.subtype && scope.subtype !== row.DOKTYP) ||
     row.NRBR !== scope.chamber ||
     !path ||
-    !safeCitation(row.ZITATION) ||
     !path.startsWith(`/gegenstand/${row.NRBR === 'BR' ? 'BR' : row.GP_CODE}/`) ||
-    (subtype.sample?.ityp && path.split('/')[3] !== subtype.sample.ityp)
+    path.split('/')[3] !== subtype.sample.ityp
   )
     upstreamContract('The item index returned an out-of-scope row.');
   const status = row.STATUS == null ? null : Number(row.STATUS);
@@ -346,7 +349,7 @@ function rowOf(raw: FilterRow, scope: SearchScope) {
     third_reading_vote:
       yes.length || no.length || voteText ? { in_favor: yes, against: no, text: voteText } : null,
   };
-  return { order: BigInt(row.WENTRY_ID), item };
+  return { order: BigInt(row.WENTRY_ID), item, recognizedCitation: safeCitation(row.ZITATION) };
 }
 
 function dimensionsFor(
@@ -367,9 +370,14 @@ function dimensionsFor(
           }
         : {}),
     ...(period && { GP_CODE: [period] }),
+    // Filter 101 requires a populated, exclusive upper endpoint.
     ...((input.date_from || input.date_to) && {
-      DATUM_VON: [input.date_from ?? '', input.date_to ?? ''],
+      DATUM_VON: [
+        input.date_from ?? '',
+        input.date_to ? exclusiveDateEnd(input.date_to) : '9999-12-31',
+      ],
     }),
+    ...(input.status && { STATUS: input.status.map(String) }),
     ...(input.topic && { THEMEN: [input.topic] }),
     ...(input.keyword && { SW: [input.keyword] }),
     ...(input.eurovoc && { EUROVOC: [input.eurovoc] }),
@@ -444,8 +452,6 @@ async function queryPage(
         initial.map(async ({ scope, dimensions, response }) => {
           if (!response.count) return [];
           const all = await source.filter(101, dimensions, { showAll: true }, signal);
-          if (all.count !== all.rows.length)
-            upstreamContract('The item index returned an incomplete title-search scope.');
           return all.rows.map((row) => rowOf(row, scope));
         }),
       )
@@ -507,7 +513,7 @@ export async function searchItemIndex(
     (input.number_from && input.number_to && input.number_from > input.number_to)
   )
     invalidFilter('Specify an exact item number or ordered inclusive number bounds.');
-  if (input.topic && !topics.some((topic) => topic === input.topic))
+  if (input.topic && !topics.includes(input.topic))
     invalidFilter('The topic must be an exact German THEMEN value from atparl_list_reference.');
   const period =
     suppliedPeriod !== undefined
@@ -537,9 +543,20 @@ export async function searchItemIndex(
     input.title_contains,
     signal,
   );
-  const items = rows.flatMap(({ item }) => (policy.blocked(item.url) ? [] : [item]));
-  const withheld = rows.length - items.length;
+  const visible = rows.filter(({ item }) => !policy.blocked(item.url));
+  const withheld = rows.length - visible.length;
+  const items = visible.flatMap(({ item, recognizedCitation }) =>
+    recognizedCitation ? [item] : [],
+  );
+  const unrecognizedCitations = visible.length - items.length;
   const notices: string[] = [];
+  if (unrecognizedCitations === 1) {
+    notices.push('Withheld 1 candidate with an unrecognized Parliament citation.');
+  } else if (unrecognizedCitations > 1) {
+    notices.push(
+      `Withheld ${unrecognizedCitations} candidates with unrecognized Parliament citations.`,
+    );
+  }
   if (suppliedLimit !== limit) notices.push('The requested limit was clamped to 100.');
   if (!count) {
     notices.push('No parliamentary items matched the effective filters.');

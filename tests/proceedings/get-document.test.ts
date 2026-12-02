@@ -204,6 +204,7 @@ it('keeps an oversized RN heading, emphasized link, and code fence intact in sel
 
 it('reports direct PDF, delisted, missing, incompatible, and forbidden documents distinctly', async () => {
   const pdf = '/dokument/XXVIII/NRSITZ/44/TO_16447534.pdf';
+  const historicalPdf = '/dokument/BR1RP/BRSITZ/91/imfname_274812.pdf';
   const missingPdf = '/dokument/XXVIII/NRSITZ/44/TO_99999999.pdf';
   const delisted = document.replace('702', '703');
   const incompatible = document.replace('702', '704');
@@ -212,7 +213,7 @@ it('reports direct PDF, delisted, missing, incompatible, and forbidden documents
     if (url.pathname === '/robots.txt') return robots(delisted);
     if (url.pathname === document || url.pathname === missingPdf)
       return new Response(null, { status: 404 });
-    if (url.pathname === pdf || url.pathname === negotiatedPdf)
+    if (url.pathname === pdf || url.pathname === historicalPdf || url.pathname === negotiatedPdf)
       return new Response(null, {
         headers: { 'Content-Type': 'application/pdf' },
       });
@@ -229,6 +230,12 @@ it('reports direct PDF, delisted, missing, incompatible, and forbidden documents
     },
   });
   expect(contentText(unsupported)).toContain('choose an eligible parliamentary document');
+  const historicalItem = await runToolContract(getDocument, {
+    url: historicalPdf.replace('/BRSITZ/', '/AUB-BR/'),
+  });
+  expect(historicalItem.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.Forbidden, data: { reason: 'not_licensed' } },
+  });
   const conflict = await runToolContract(getDocument, { url: `${protocol}#9`, section: 'rn-130' });
   expect(conflict.structuredContent).toMatchObject({
     error: {
@@ -241,6 +248,7 @@ it('reports direct PDF, delisted, missing, incompatible, and forbidden documents
   for (const [url, found, reason] of [
     [missingPdf, false, 'not_found'],
     [pdf, true, 'format_unavailable'],
+    [historicalPdf, true, 'format_unavailable'],
     [delisted, false, 'delisted'],
     [document, false, 'not_found'],
     [negotiatedPdf, true, 'format_unavailable'],
@@ -265,7 +273,7 @@ it('reports direct PDF, delisted, missing, incompatible, and forbidden documents
     },
   });
   expect(contentText(bad)).toContain('retain the request ID');
-  expect(request).toHaveBeenCalledTimes(6);
+  expect(request).toHaveBeenCalledTimes(7);
 });
 
 it('passes caller cancellation through the in-flight document fetch', async () => {

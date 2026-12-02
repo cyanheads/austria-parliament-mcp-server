@@ -8,11 +8,11 @@ const brFamilies = new Set(['BRSITZ', 'AUB-BR']);
 for (const family of itemTypes) {
   if (!['RV', 'ANTR', 'AUB', 'BNR', 'PET', 'ANTR-BR', 'AUB-BR'].includes(family.vhg)) continue;
   const paths = family.chamber === 'NR' ? nrFamilies : brFamilies;
-  for (const { sample } of family.subtypes) if (sample) paths.add(sample.ityp);
+  for (const { sample } of family.subtypes) paths.add(sample.ityp);
 }
 
 const documentPattern =
-  /^\/dokument\/([IVX]+|BR)\/([A-Z0-9-]+)\/([1-9]\d*)\/([A-Za-z0-9_-]+\.(?:html?|pdf))$/iu;
+  /^\/dokument\/([IVX]+|BR|BR1RP)\/([A-Z0-9-]+)\/([1-9]\d*)\/([A-Za-z0-9_-]+\.(?:html?|pdf))$/iu;
 const standardFile = /^(?:fname(?:orig)?|imfname)_\d+\.(?:html?|pdf)$/iu;
 const sittingFile = /^(?:(?:A_-_\d{2}_\d{2}_\d{2}_|TO_)\d+\.(?:html?|pdf)|Antragsliste\.pdf)$/iu;
 
@@ -21,8 +21,9 @@ export function isLicensedDocumentPath(path: string): boolean {
   const match = documentPattern.exec(path);
   if (!match) return false;
   const [, period, family, , filename] = match;
-  if (!period || !family || !filename || (period !== 'BR' && !/^[IVX]+$/u.test(period)))
-    return false;
+  if (!period || !family || !filename) return false;
+  if (period === 'BR1RP') return family === 'BRSITZ' && standardFile.test(filename);
+  if (period !== 'BR' && !/^[IVX]+$/u.test(period)) return false;
   const families = period === 'BR' ? brFamilies : nrFamilies;
   return (
     families.has(family) &&

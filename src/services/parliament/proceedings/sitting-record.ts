@@ -1,7 +1,7 @@
 /** src/services/parliament/proceedings/sitting-record.ts — licensed projections of sitting history blocks. */
 import { z } from '@cyanheads/mcp-ts-core';
-import { serializationError } from '@cyanheads/mcp-ts-core/errors';
-import { absoluteUrl, fold, isoDate, ORIGIN, textOf } from '../common.js';
+import { absoluteUrl, fold, isoDate, textOf, upstreamContract } from '../common.js';
+import { ORIGIN } from '../parliament-origin.js';
 import { speechKinds } from '../reference-data.js';
 import {
   containsRestrictedLabel,
@@ -97,10 +97,9 @@ function restrictedLabel(value: string | null | undefined) {
 
 function safeUrl(value: string | null | undefined, policy: Delistings, pathname: RegExp) {
   const url = value && absoluteUrl(value);
-  return url &&
-    new URL(url).origin === ORIGIN &&
-    pathname.test(new URL(url).pathname) &&
-    !policy.blocked(url)
+  if (!url) return null;
+  const parsed = new URL(url);
+  return parsed.origin === ORIGIN && pathname.test(parsed.pathname) && !policy.blocked(url)
     ? url
     : null;
 }
@@ -248,12 +247,10 @@ export function projectSitting(
   payload: unknown,
   identity: ReturnType<typeof sittingPath>,
   policy: Delistings,
+  includeSpeakers: boolean,
 ) {
   const parsed = pageSchema.safeParse(payload);
-  if (!parsed.success)
-    throw serializationError('Parliament returned incompatible sitting blocks.', {
-      reason: 'upstream_contract',
-    });
+  if (!parsed.success) upstreamContract('Parliament returned incompatible sitting blocks.');
   const [record, debateBlock, protocolBlock] = parsed.data.content;
   const date = isoDate(record.einlangen);
   if (
@@ -262,9 +259,7 @@ export function projectSitting(
     record.gp_code !== identity.period ||
     !identity.id.includes(`/${record.ityp}/`)
   ) {
-    throw serializationError('Parliament returned an inconsistent sitting identity or date.', {
-      reason: 'upstream_contract',
-    });
+    upstreamContract('Parliament returned an inconsistent sitting identity or date.');
   }
   const documentPath = new RegExp(
     `^/dokument/${identity.id}/[A-Za-z0-9_.-]+(?:/RN/[0-9.]+)?$`,
@@ -289,7 +284,7 @@ export function projectSitting(
   });
   const debates = debateBlock?.past_debates ?? [];
   const progress = protocolBlock?.progress ?? [];
-  const { assigned, unassigned } = assignProgress(debates, progress, videoPath);
+  const alignmentByDebate = includeSpeakers ? assignProgress(debates, progress, videoPath) : null;
   const notices: string[] = [];
   if (!progress.length)
     notices.push(
@@ -297,19 +292,6 @@ export function projectSitting(
     );
   const agenda = debates.map((debate, index) => {
     const id = debateKey(debate.id, debate.part);
-    const speakers = debate.speeches ?? [];
-    const sources = speakingTurns(assigned.get(id) ?? [], speakers);
-    const alignment = speakers.map((speaker, speakerIndex) => {
-      const source = sources[speakerIndex];
-      return (
-        !!source && surname(speaker[2]) !== '' && surname(speaker[2]) === surname(source.texta)
-      );
-    });
-    const firstMismatch = alignment.indexOf(false);
-    const hasMismatch =
-      unassigned.has(id) || sources.length !== speakers.length || firstMismatch >= 0;
-    if (progress.length && hasMismatch)
-      notices.push(`Some speech links could not be matched in agenda item ${id}.`);
     let restricted = restrictedLabel(debate.text) || restrictedLabel(debate.typetext);
     const relations = (debate.agenda ?? []).flatMap((relation) => {
       const target = relation.url ? restrictedTarget(relation.url) : null;
@@ -338,7 +320,7 @@ export function projectSitting(
         },
       ];
     });
-    return {
+    const entry = {
       id,
       debate_id: debate.id,
       part: debate.part,
@@ -352,10 +334,27 @@ export function projectSitting(
       end_local: debate.endtime ?? null,
       limit_minutes: debate.limit ?? null,
       relations,
+    };
+    if (!alignmentByDebate) {
+      return debate.speeches == null ? entry : { ...entry, speaker_count: debate.speeches.length };
+    }
+    const speakers = debate.speeches ?? [];
+    const sources = speakingTurns(alignmentByDebate.assigned.get(id) ?? [], speakers);
+    const firstMismatch = speakers.findIndex((speaker, speakerIndex) => {
+      const source = sources[speakerIndex];
+      const speakerSurname = surname(speaker[2]);
+      return !source || !speakerSurname || speakerSurname !== surname(source.texta);
+    });
+    const unassigned = alignmentByDebate.unassigned.has(id);
+    const hasMismatch = unassigned || sources.length !== speakers.length || firstMismatch >= 0;
+    if (progress.length && hasMismatch)
+      notices.push(`Some speech links could not be matched in agenda item ${id}.`);
+    return {
+      ...entry,
       speakers: speakers.map((speaker, speakerIndex) => {
         const [order, , name, rawPad, , kind, start, duration, limit] = speaker;
         const source =
-          !unassigned.has(id) && (firstMismatch < 0 || speakerIndex < firstMismatch)
+          !unassigned && (firstMismatch < 0 || speakerIndex < firstMismatch)
             ? sources[speakerIndex]
             : undefined;
         const html = source?.protocol?.data.links

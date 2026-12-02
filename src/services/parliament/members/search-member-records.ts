@@ -1,9 +1,16 @@
 /** Filter-409 member roster selection and projection. */
 import { z } from '@cyanheads/mcp-ts-core';
-import { serializationError, validationError } from '@cyanheads/mcp-ts-core/errors';
+import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../blank-as-unset.js';
-import { fold, isoDate, ORIGIN, textOf, viennaTimestamp } from '../common.js';
-import { CURRENT_PERIOD, memberDimensions, periodCode, periods } from '../reference-data.js';
+import { fold, isoDate, textOf, upstreamContract, viennaTimestamp } from '../common.js';
+import { ORIGIN } from '../parliament-origin.js';
+import {
+  CURRENT_PERIOD,
+  memberClubCandidates,
+  memberDimensions,
+  periodCode,
+  periods,
+} from '../reference-data.js';
 import { type FilterRow, getSource } from '../source.js';
 import {
   chamberSchema,
@@ -44,7 +51,7 @@ export const memberFilters = {
     'Nationalrat period as a Roman numeral or number, PN or KN for historical assemblies, or BR1, BR2 or an exact era label for Bundesrat. Omit to use the current period or the selected historical assembly.',
   ),
   club: blankAsUnset(z.string().trim().min(1)).describe(
-    'Exact member club name from member_filters in atparl_list_reference with topic clubs.',
+    'Exact member club name from atparl_list_reference with topic clubs, or a verified short name or unambiguous letter for the selected chamber and period.',
   ),
   electoral_party: blankAsUnset(z.string().trim().min(1)).describe(
     'Exact electoral party from member_filters in atparl_list_reference with topic clubs.',
@@ -101,10 +108,6 @@ function invalid(message: string) {
   return validationError(message, { reason: 'invalid_filter' });
 }
 
-function contract(message: string) {
-  return serializationError(message, { reason: 'upstream_contract' });
-}
-
 function scopeFor({ chamber, period }: SearchInput): { era: Period; concurrent?: Period } {
   if (chamber === 'BR') {
     const requestedCode = typeof period === 'string' ? period.toUpperCase() : period;
@@ -136,14 +139,14 @@ function parseMember(row: FilterRow) {
     try {
       attrs = JSON.parse(attrs);
     } catch {
-      throw contract('Parliament returned unreadable member attributes.');
+      upstreamContract('Parliament returned unreadable member attributes.');
     }
   }
   const parsed = rawMember.safeParse(attrs);
-  if (!parsed.success) throw contract('Parliament returned an invalid member roster record.');
+  if (!parsed.success) upstreamContract('Parliament returned an invalid member roster record.');
   const raw = parsed.data;
   const name = textOf(typeof row.PERSON_NAME === 'string' ? row.PERSON_NAME : (raw.zit ?? ''));
-  if (!name) throw contract('Parliament did not provide a name for a member roster record.');
+  if (!name) upstreamContract('Parliament did not provide a name for a member roster record.');
   const pad = String(raw.pad_intern);
   const formerNames =
     typeof raw.fruehere_namen_nvg === 'string'
@@ -161,7 +164,7 @@ function parseMember(row: FilterRow) {
       )?.[0];
       const parsedChamber = chamberSchema.safeParse(chamber);
       if (!parsedChamber.success)
-        throw contract('Parliament returned a mandate with an unknown chamber.');
+        upstreamContract('Parliament returned a mandate with an unknown chamber.');
       const from = isoDate(mandate.mandat_von);
       const to = isoDate(mandate.mandat_bis);
       return {
@@ -185,17 +188,30 @@ const germanNames = new Intl.Collator('de-AT');
 export async function searchMemberRecords(input: SearchInput, signal: AbortSignal) {
   const { chamber, gender, presidents_only, name_contains, page } = input;
   const { era, concurrent } = scopeFor(input);
+  const period =
+    concurrent?.code ??
+    (era.member_chamber === 'BR' ? brCode(era) : (era.code ?? era.member_label));
   const limit = Math.min(input.limit, 100);
   const dimensions: Record<string, string[]> = {
     [`${prefix}gremium_name`]: [chamberNames[chamber]],
     [`${prefix}gp_text_full_short`]: [era.member_label],
   };
   const affiliations = affiliationKeys.flatMap(([field, key]) => {
-    const value = input[field];
+    let value = input[field];
     if (value === undefined) return [];
     const dimension = `${prefix}${key}` as const;
     if (!memberDimensions[dimension].some((entry) => entry.value === value)) {
-      throw invalid(`Unknown ${field} value. Use an exact value from atparl_list_reference.`);
+      const candidates = field === 'club' ? memberClubCandidates(value, chamber, period) : [];
+      if (candidates.length > 1) {
+        throw validationError(
+          `The club alias matches multiple register names in ${chamber} ${period}. Use one of: ${candidates.join(', ')}.`,
+          { reason: 'invalid_filter', candidates },
+        );
+      }
+      [value] = candidates;
+      if (!value) {
+        throw invalid(`Unknown ${field} value. Use an exact value from atparl_list_reference.`);
+      }
     }
     dimensions[dimension] = [value];
     return [{ field, value }];
@@ -237,10 +253,8 @@ export async function searchMemberRecords(input: SearchInput, signal: AbortSigna
   const candidates = [...selected.values()].slice(offset, offset + limit);
   const items = candidates.filter((member) => !policy.blocked(member.url));
   const withheld = candidates.length - items.length;
-  const period =
-    concurrent?.code ??
-    (era.member_chamber === 'BR' ? brCode(era) : (era.code ?? era.member_label));
   const { limit: _, page: __, ...requestedFilters } = input;
+  const club = affiliations.find(({ field }) => field === 'club')?.value;
   const notices = [];
   if (input.limit > limit) notices.push('The requested limit was clamped to 100.');
   if (!count)
@@ -255,7 +269,11 @@ export async function searchMemberRecords(input: SearchInput, signal: AbortSigna
     withheld,
     ...(withheld ? { withheld_reason: 'delisted' as const } : {}),
     data_as_of: lastSync ? viennaTimestamp(lastSync) : null,
-    filters: { ...requestedFilters, period },
+    filters: {
+      ...requestedFilters,
+      ...(club && { club }),
+      period,
+    },
     source: memberCredit(`${ORIGIN}/Filter/api/filter/data/409`),
     notices,
   };

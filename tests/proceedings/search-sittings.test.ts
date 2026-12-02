@@ -54,7 +54,7 @@ it('applies strict local filters, then sorts and paginates candidates before exc
     expect(url.pathname + url.search).toBe('/Filter/api/filter/data/211?js=eval&showAll=true');
     expect(init?.method).toBe('POST');
     expect(JSON.parse(String(init?.body))).toEqual({
-      DATUM: ['2025-10-01', '2025-10-20'],
+      DATUM: ['2025-10-01', '2025-10-21'],
       GP_CODE: ['XXVIII'],
       NBVS: ['NRSITZ'],
     });
@@ -131,14 +131,14 @@ it('reports empty date-window coverage and clamps the candidate cap', async () =
   stubParliament((url, init) => {
     if (url.pathname === '/robots.txt') return robots();
     expect(JSON.parse(String(init?.body))).toEqual({
-      DATUM: ['1990-01-01', '1990-12-31'],
+      DATUM: ['1919-01-01', '1920-01-01'],
       NBVS: ['NRSITZ', 'BRSITZ'],
     });
     return Response.json(envelope([]));
   });
   const result = await runToolContract(searchSittings, {
-    date_from: '1990-01-01',
-    date_to: '1990-12-31',
+    date_from: '1919-01-01',
+    date_to: '1919-12-31',
     limit: 101,
   });
   expect(result.structuredContent).toMatchObject({
@@ -146,8 +146,8 @@ it('reports empty date-window coverage and clamps the candidate cap', async () =
     count: 0,
     limit: 100,
     next_page: null,
-    filters: { chamber: null, period: null, date_from: '1990-01-01', date_to: '1990-12-31' },
-    coverage_start: '1996-01-15',
+    filters: { chamber: null, period: null, date_from: '1919-01-01', date_to: '1919-12-31' },
+    coverage_start: '1920-11-10',
     notices: [
       'The requested limit was clamped to 100.',
       'No published sittings match the effective period and date window.',
@@ -233,4 +233,74 @@ it('classifies a malformed upstream sitting URL as an incompatible response', as
     error: { code: JsonRpcErrorCode.SerializationError, data: { reason: 'upstream_contract' } },
   });
   expect(contentText(result)).toContain('retain the request ID');
+});
+
+it('applies open date bounds across both Bundesrat eras and preserves historical protocol links', async () => {
+  const id = 'BR1RP/BRSITZ/91';
+  const pdf = `/dokument/${id}/imfname_274812.pdf`;
+  const historical = row('II', 91, '1925-07-08', 'BRSITZ', `<a href="${pdf}">PDF</a>`);
+  historical[1] = `/gegenstand/${id}`;
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : Response.json(envelope([historical, row('XXVIII', 102, '2025-10-20', 'BRSITZ')])),
+  );
+  const recent = await runToolContract(searchSittings, { date_from: '2025-01-01', chamber: 'BR' });
+  expect(recent.structuredContent).toMatchObject({ count: 1, items: [{ id: 'BR/BRSITZ/102' }] });
+  expect(recent.structuredContent).not.toHaveProperty('coverage_start');
+  const early = await runToolContract(searchSittings, { date_to: '1925-07-08', chamber: 'BR' });
+  expect(early.structuredContent).toMatchObject({
+    count: 1,
+    coverage_start: '1920-12-01',
+    items: [{ id, period: 'II', protocol_pdf_url: origin + pdf }],
+  });
+  expect(contentText(early)).toContain(`](<${origin}${pdf}>)`);
+});
+
+it('includes the upper calendar date even though Parliament filters it exclusively', async () => {
+  stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    const { DATUM } = JSON.parse(String(init?.body));
+    const rows = [
+      row('XXVIII', 44, '2025-12-31T00:00:00'),
+      row('XXVIII', 45, '2026-01-01T00:00:00'),
+    ];
+    return Response.json(
+      envelope(
+        rows.filter((entry) => {
+          const date = String(entry[6]).slice(0, 10);
+          return DATUM[0] <= date && date < DATUM[1];
+        }),
+      ),
+    );
+  });
+  const result = await runToolContract(searchSittings, {
+    date_from: '2025-12-31',
+    date_to: '2025-12-31',
+  });
+  expect(result.structuredContent).toMatchObject({
+    count: 1,
+    items: [{ id: 'XXVIII/NRSITZ/44', date: '2025-12-31' }],
+    filters: { date_from: '2025-12-31', date_to: '2025-12-31' },
+  });
+  expect(contentText(result)).toContain('date: 2025-12-31');
+});
+
+it('keeps the latest ISO date inclusive without sending an extended year to Parliament', async () => {
+  stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(JSON.parse(String(init?.body))).not.toHaveProperty('DATUM');
+    return Response.json(
+      envelope([row('XXVIII', 44, '2025-12-31'), row('XXVIII', 45, '2026-01-01')]),
+    );
+  });
+  const result = await runToolContract(searchSittings, {
+    date_from: '2026-01-01',
+    date_to: '9999-12-31',
+  });
+  expect(result.structuredContent).toMatchObject({
+    count: 1,
+    items: [{ number: 45 }],
+    filters: { date_from: '2026-01-01', date_to: '9999-12-31' },
+  });
 });

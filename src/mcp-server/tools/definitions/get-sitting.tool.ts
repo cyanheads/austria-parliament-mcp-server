@@ -2,7 +2,8 @@
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../../../services/parliament/blank-as-unset.js';
-import { formatRecord, ORIGIN } from '../../../services/parliament/common.js';
+import { formatRecord } from '../../../services/parliament/common.js';
+import { ORIGIN } from '../../../services/parliament/parliament-origin.js';
 import {
   sittingPath,
   sittingPeriod,
@@ -37,6 +38,12 @@ const agendaSchema = z
           .describe('Item considered in this debate.'),
       )
       .describe('Items considered together in this debate.'),
+    speaker_count: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe('Number of published speaker turns in an agenda outline, when known.'),
     speakers: z
       .array(
         z
@@ -59,14 +66,15 @@ const agendaSchema = z
           })
           .describe('Speaker turn within the agenda item.'),
       )
-      .describe('Speakers for the whole debate, including joint TOP ranges.'),
+      .optional()
+      .describe('Speakers for the whole debate, including joint TOP ranges, in detail mode.'),
   })
   .describe('Debate in the sitting agenda.');
 
 /** Read the history for a plenary sitting or an individual agenda item. */
 export const getSitting = tool('atparl_get_sitting', {
   description:
-    'Read an Austrian plenary sitting’s agenda, speakers and protocol links. Use the agenda item ID to select one debate.',
+    'Read an Austrian plenary sitting’s agenda and protocol links. Use an agenda item ID to get one debate with speakers, or set include_speakers to true for all speakers.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({
     url: blankAsUnset(z.string()).describe(
@@ -90,6 +98,10 @@ export const getSitting = tool('atparl_get_sitting', {
     agenda_item: blankAsUnset(z.string()).describe(
       'Debate and part ID from this tool’s agenda, for example 6:1.',
     ),
+    include_speakers: z
+      .boolean()
+      .optional()
+      .describe('Include speaker turns. Defaults to true with agenda_item and false otherwise.'),
   }),
   output: z.object({
     id: z.string().describe('Canonical sitting identity.'),
@@ -173,7 +185,7 @@ export const getSitting = tool('atparl_get_sitting', {
       reason: 'unknown_agenda_item',
       code: JsonRpcErrorCode.ValidationError,
       when: 'The agenda item is absent from the sitting.',
-      recovery: 'Call without an agenda selector and use an agenda ID from the result.',
+      recovery: 'Call without an agenda selector and use an agenda ID from the outline.',
     },
     {
       reason: 'upstream_contract',
@@ -184,7 +196,14 @@ export const getSitting = tool('atparl_get_sitting', {
     },
   ],
   async handler(input, ctx) {
-    const { url: suppliedUrl, chamber, number, period, agenda_item } = input;
+    const {
+      url: suppliedUrl,
+      chamber,
+      number,
+      period,
+      agenda_item,
+      include_speakers = agenda_item !== undefined,
+    } = input;
     if (
       suppliedUrl !== undefined
         ? chamber !== undefined || number !== undefined || period !== undefined
@@ -211,7 +230,7 @@ export const getSitting = tool('atparl_get_sitting', {
     const raw = await parliament.page(identity.path, ctx.signal);
     if (raw === null)
       return { id: identity.id, url, source, found: false, reason: 'not_found' as const };
-    const sitting = projectSitting(raw, identity, policy);
+    const sitting = projectSitting(raw, identity, policy, include_speakers);
     if (agenda_item !== undefined) {
       const selected = sitting.agenda.find(({ id }) => id === agenda_item);
       if (!selected) throw ctx.fail('unknown_agenda_item');

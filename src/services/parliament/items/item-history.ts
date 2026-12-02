@@ -2,8 +2,9 @@
 import { z } from '@cyanheads/mcp-ts-core';
 import { forbidden } from '@cyanheads/mcp-ts-core/errors';
 import { load } from 'cheerio';
-import { absoluteUrl, isoDate, ORIGIN, textOf } from '../common.js';
-import { itemTypes } from '../reference-data.js';
+import { absoluteUrl, isoDate, textOf, upstreamContract } from '../common.js';
+import { ORIGIN } from '../parliament-origin.js';
+import { clubAlias, itemTypes } from '../reference-data.js';
 import {
   containsRestrictedLabel,
   restrictedCitation,
@@ -29,9 +30,7 @@ import {
   resolveItem,
   safeCitation,
   safeUrl,
-  upstreamContract,
 } from './item-identity.js';
-import { clubAlias } from './item-search.js';
 import { stageVotes } from './item-votes.js';
 
 type Projection = { policy: Delistings; chamber: Chamber; period: string; excluded: Set<string> };
@@ -73,7 +72,8 @@ function legalText(value: string | null | undefined, projection: Projection): st
     .filter(Boolean)
     .join('\n');
   if (!text || containsRestrictedLabel(text) || /\bStellungnahme\b/iu.test(text)) return null;
-  const folded = text.toLocaleLowerCase('de-AT');
+  // Excluded subjects come from textOf, which folds line breaks into single spaces.
+  const folded = text.replace(/\s+/gu, ' ').toLocaleLowerCase('de-AT');
   for (const blocked of projection.excluded) if (folded.includes(blocked)) return null;
   return (
     text
@@ -111,17 +111,19 @@ function documents(
 
 function protocol(raw: RawStage['fsth'], projection: Projection): ItemStage['protocol'] {
   return (raw ?? []).flatMap((anchor) => {
-    const url = safeUrl(anchor.url ?? undefined, projection.policy);
-    if (!url || !new URL(url).pathname.match(/^\/dokument\/[^/]+\/(?:NRSITZ|BRSITZ)\//)) return [];
-    const hash = new URL(url).hash.slice(1);
-    const rn = /^\d+(?:\.\d+)*$/.test(hash)
-      ? hash
+    const url = safeUrl(anchor.url, projection.policy);
+    if (!url) return [];
+    const { pathname, hash } = new URL(url);
+    if (!/^\/dokument\/[^/]+\/(?:NRSITZ|BRSITZ)\//.test(pathname)) return [];
+    const fragment = hash.slice(1);
+    const rn = /^\d+(?:\.\d+)*$/.test(fragment)
+      ? fragment
       : (/^RN\/(\d+(?:\.\d+)*)$/.exec(anchor.text ?? '')?.[1] ?? null);
     return [{ url, rn, label: rn ? `RN/${rn}` : null }];
   });
 }
 
-function personHref(value: string | undefined): { url: string; pad: string } | null {
+function personHref(value: string | null | undefined): { url: string; pad: string } | null {
   const url = value && absoluteUrl(value);
   if (!url || new URL(url).origin !== ORIGIN) return null;
   const pad = /^\/person\/([1-9]\d*)\/?$/.exec(new URL(url).pathname)?.[1];
@@ -171,7 +173,7 @@ function speeches(raw: RawStage['reden'], projection: Projection): ItemStage['sp
         person_url: safeUrl(person?.url, projection.policy),
         kind: typeof kind === 'string' ? legalText(kind, projection) : null,
         protocol: protocol(anchors.data, projection),
-        video_url: safeUrl(video.data?.url ?? undefined, projection.policy),
+        video_url: safeUrl(video.data?.url, projection.policy),
       },
     ];
   });
@@ -372,7 +374,7 @@ function historyDetail(history: History, resolved: ResolvedItem, policy: Delisti
     (entry) =>
       entry.chamber === chamber &&
       entry.subtypes.some(
-        (subtype) => subtype.doktyp === history.doktyp && subtype.sample?.ityp === history.ityp,
+        (subtype) => subtype.doktyp === history.doktyp && subtype.sample.ityp === history.ityp,
       ),
   );
   const subtype = group?.subtypes.find((option) => option.doktyp === history.doktyp);
@@ -473,7 +475,7 @@ function historyDetail(history: History, resolved: ResolvedItem, policy: Delisti
     ...(question ? { gazette: [], legal_references: [] } : legalReferences(history, projection)),
     related_items: question ? [] : relatedItems(history, projection),
     people: (history.names ?? []).flatMap((entry) => {
-      const person = personHref(entry.url ?? undefined);
+      const person = personHref(entry.url);
       const name = legalText(entry.name, projection);
       return name
         ? [
@@ -501,7 +503,7 @@ function historyDetail(history: History, resolved: ResolvedItem, policy: Delisti
     press: question
       ? []
       : (history.correspondence ?? []).flatMap((entry) => {
-          const url = safeUrl(entry.url ?? undefined, policy);
+          const url = safeUrl(entry.url, policy);
           const title = legalText(entry.title, projection);
           return url &&
             title &&
