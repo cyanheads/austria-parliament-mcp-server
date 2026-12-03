@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.3.1](changelog/0.3.x/0.3.1.md) — 2026-12-03
+
+Find parliamentary rosters by date, read published roll-call tallies, and compare legislative text side by side.
+
 ## [0.3.0](changelog/0.3.x/0.3.0.md) — 2026-12-02 · ⚠️ Breaking
 
 Search and read factual reports from both Austrian chambers.
