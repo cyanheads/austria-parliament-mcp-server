@@ -144,7 +144,7 @@ function speakingTurns(entries: Progress[], speakers: z.infer<typeof tupleSchema
     for (const turn of entry.speeches ?? []) {
       const name = turn.texta.trim();
       if (
-        /^(?:Präsidium|Abstimmung|Ordnungsruf|Ruf zur Sache|Sitzungsunterbrechung|Fortsetzung der Abstimmung, Ergebnis der namentlichen Abstimmung|Wortmeldung zur Geschäftsbehandlung)$/iu.test(
+        /^(?:Präsidium|Abstimmung|Zuweisung|Ordnungsruf|Ruf zur Sache|Sitzungsunterbrechung|Fortsetzung der Abstimmung, Ergebnis der namentlichen Abstimmung|Wortmeldung zur Geschäftsbehandlung)$/iu.test(
           name,
         )
       )
@@ -248,6 +248,7 @@ export function projectSitting(
   identity: ReturnType<typeof sittingPath>,
   policy: Delistings,
   includeSpeakers: boolean,
+  agendaItem?: string,
 ) {
   const parsed = pageSchema.safeParse(payload);
   if (!parsed.success) upstreamContract('Parliament returned incompatible sitting blocks.');
@@ -347,7 +348,7 @@ export function projectSitting(
     });
     const unassigned = alignmentByDebate.unassigned.has(id);
     const hasMismatch = unassigned || sources.length !== speakers.length || firstMismatch >= 0;
-    if (progress.length && hasMismatch)
+    if (progress.length && hasMismatch && (agendaItem === undefined || agendaItem === id))
       notices.push(`Some speech links could not be matched in agenda item ${id}.`);
     return {
       ...entry,

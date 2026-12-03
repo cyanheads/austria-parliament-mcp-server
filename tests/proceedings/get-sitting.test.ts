@@ -209,6 +209,57 @@ it('retains the verified prefix but withholds later speech links after a mismatc
   expect(contentText(result)).not.toMatch(/RN\/(?:71|72|73)/);
 });
 
+it('excludes committee assignments and scopes alignment notices to the selected debate', async () => {
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : Response.json({
+          content: [
+            record(modern),
+            {
+              past_debates: [
+                debate(19, 1, 'TOP 46', [speaker(1, 'Ada Gruber', 501)]),
+                debate(20, 1, 'TOP 47', [speaker(1, 'Lia Maier', 502)]),
+              ],
+            },
+            {
+              progress: [
+                {
+                  text: 'TOP 46 Erste Lesung',
+                  video: `${video}?DEBATTE=19`,
+                  speeches: [
+                    turn('Präsidium', '70'),
+                    turn('Ada Gruber', '71'),
+                    turn('Zuweisung', '72'),
+                  ],
+                },
+                {
+                  text: 'TOP 47 Erste Lesung',
+                  video: `${video}?DEBATTE=20`,
+                  speeches: [turn('Tom Klein', '73')],
+                },
+              ],
+            },
+          ],
+        }),
+  );
+  const url = `/gegenstand/${modern}`;
+  const notice = 'Some speech links could not be matched in agenda item 20:1.';
+  const selected = await runToolContract(getSitting, { url, agenda_item: '19:1' });
+  expect(selected.structuredContent).toMatchObject({
+    agenda: [{ id: '19:1', speakers: [{ protocol_url: `${origin + document}/RN/71` }] }],
+    notices: [],
+  });
+  expect(contentText(selected)).toContain('/RN/71');
+  expect(contentText(selected)).not.toMatch(/could not be matched|RN\/72/);
+  for (const selection of [{ agenda_item: '20:1' }, { include_speakers: true }]) {
+    const mismatch = await runToolContract(getSitting, { url, ...selection });
+    expect(mismatch.structuredContent).toHaveProperty('notices', [notice]);
+    expect(contentText(mismatch)).toContain(notice);
+    expect(contentText(mismatch)).not.toContain('/RN/73');
+  }
+});
+
 it('joins Bundesrat protocol continuations aggregated under one joint agenda entry', async () => {
   const id = 'BR/BRSITZ/981';
   const groupVideo = `/aktuelles/mediathek/${id}?DEBATTE=9`;

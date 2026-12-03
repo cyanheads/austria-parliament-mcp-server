@@ -230,7 +230,7 @@ export const getSitting = tool('atparl_get_sitting', {
     const raw = await parliament.page(identity.path, ctx.signal);
     if (raw === null)
       return { id: identity.id, url, source, found: false, reason: 'not_found' as const };
-    const sitting = projectSitting(raw, identity, policy, include_speakers);
+    const sitting = projectSitting(raw, identity, policy, include_speakers, agenda_item);
     if (agenda_item !== undefined) {
       const selected = sitting.agenda.find(({ id }) => id === agenda_item);
       if (!selected) throw ctx.fail('unknown_agenda_item');
