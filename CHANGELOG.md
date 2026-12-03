@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.3.0](changelog/0.3.x/0.3.0.md) — 2026-12-02 · ⚠️ Breaking
+
+Search and read factual reports from both Austrian chambers.
+
 ## [0.2.0](changelog/0.2.x/0.2.0.md) — 2026-12-02 · ⚠️ Breaking
 
 Find historical sittings and their protocols, search items by procedural status, and open individual debates from the agenda.
