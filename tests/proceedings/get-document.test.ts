@@ -65,6 +65,55 @@ it('preserves a whole speech and its line breaks while removing restricted or ac
   );
 });
 
+it('preserves comparison columns, nested data, spans and line breaks', async () => {
+  const blocked = '/person/502';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots(blocked);
+    return html(`<table><thead><tr><td>Geltend</td><td>Vorgeschlagen</td></tr></thead><tbody>
+      <tr><td colspan="2">Artikel 1</td></tr>
+      <tr><td></td><td>A | B<br><a href="/person/501?q=A|B">Link | Name<br>weiter</a><br><a href="${blocked}">Blocked</a></td></tr>
+      <tr><td><table><tr><td><table><tr><td>§ 1</td><td>Geltung</td></tr></table></td></tr>
+        <tr><td>Weiter</td></tr></table></td><td>Neu</td></tr>
+      </tbody></table>`);
+  });
+  const result = await runToolContract(getDocument, { url: document });
+  const markdown = [
+    '| Geltend | Vorgeschlagen |',
+    '| --- | --- |',
+    '| Artikel 1 |  |',
+    `|  | A \\| B<br>[Link \\| Name<br>weiter](<${origin}/person/501?q=A\\|B>)<br>Blocked |`,
+    '| ⟨⟨§ 1 · Geltung⟩⟩<br>⟨Weiter⟩ | Neu |',
+  ].join('\n');
+  expect(result.structuredContent).toMatchObject({ markdown });
+  expect(contentText(result)).toContain(markdown);
+  expect(contentText(result)).not.toContain(blocked);
+});
+
+it('keeps oversized headerless table rows and their positions together in one section', async () => {
+  const large = 'ä'.repeat(20001);
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : html(`<h1>Stenographisches<br><em>Protokoll</em></h1><table>
+        <tr><td rowspan="2">Erster Wert</td><td>${large}</td></tr>
+        <tr><td colspan="999999999">Zweiter Wert</td></tr>
+      </table><p id="130" class="randnummer">RN/130</p><p>Schluss.</p>`),
+  );
+  const overview = await runToolContract(getDocument, { url: protocol });
+  expect(overview.structuredContent).toMatchObject({
+    outline: [
+      { id: 'section-1', label: 'Stenographisches Protokoll' },
+      { id: 'section-2', label: 'Section 2' },
+      { id: 'rn-130', label: 'RN/130' },
+    ],
+  });
+  expect(contentText(overview)).toContain('Stenographisches Protokoll');
+  const section = await runToolContract(getDocument, { url: protocol, section: 'section-2' });
+  const markdown = `- Column 1 (rows 1–2): Erster Wert · Column 2: ${large}\n- Columns 2–1001: Zweiter Wert`;
+  expect(section.structuredContent).toMatchObject({ markdown, next_section: 'rn-130' });
+  expect(contentText(section)).toContain(markdown);
+});
+
 it('returns a multi-RN outline and resolves later sections by ID, path suffix, or fragment', async () => {
   const middle = 'Ein zweiter Abschnitt.';
   const request = stubParliament((url) => {

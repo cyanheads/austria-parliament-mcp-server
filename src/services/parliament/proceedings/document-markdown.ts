@@ -6,6 +6,7 @@ import { ORIGIN } from '../parliament-origin.js';
 import { containsRestrictedLabel, restrictedTarget } from '../restricted-record.js';
 import type { Delistings } from '../source.js';
 import { isLicensedDocumentPath } from './document-path.js';
+import { renderDocumentTable } from './document-table.js';
 
 /** UTF-8 threshold for an outline and target for sections. An indivisible formatted block may exceed it. */
 export const DOCUMENT_MAX_BYTES = 40_000;
@@ -37,7 +38,7 @@ function safeHref(href: string, url: string, policy: Delistings) {
 }
 
 const headingSelector = 'h1,h2,h3,h4,h5,h6,p[class*="Überschrift"]';
-const restrictedBlock = 'p,li,tr,dt,dd,h1,h2,h3,h4,h5,h6,figcaption,pre';
+const restrictedBlock = 'p,li,tr,dt,dd,h1,h2,h3,h4,h5,h6,caption,figcaption,pre';
 
 interface MarkdownBlock {
   label?: string | undefined;
@@ -84,7 +85,7 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
     .filter((_, node) => containsRestrictedLabel($(node).text()))
     .remove();
 
-  function inline(node: AnyNode): string {
+  function inline(node: AnyNode, inCell = false): string {
     if (node.type === 'text') {
       const text = node.data.replace(/\s+/gu, ' ');
       const trimmed = text.trim();
@@ -98,14 +99,20 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
     const element = $(node);
     const name = element.prop('tagName')?.toLowerCase();
     if (!name) return '';
-    if (name === 'br') return '  \n';
-    const children = element.contents().toArray().map(inline).join('');
+    if (name === 'br') return inCell ? '<br>' : '  \n';
+    if (inCell && name === 'table') return renderDocumentTable($, element, cellText, true);
+    const children = renderInline(element.contents().toArray(), inCell);
     if (name === 'a') {
       const href = element.attr('href');
       const link = href ? safeHref(href, url, policy) : null;
-      return link
-        ? markdownLink(element.text().replace(/\s+/gu, ' ').trim() || link, link)
-        : children;
+      if (!link) return children;
+      if (inCell) {
+        const label = children.trim() || escapeMarkdownInline(link);
+        return markdownLink('', link)
+          .replaceAll('|', '\\|')
+          .replace(/^\[\]/u, () => `[${label}]`);
+      }
+      return markdownLink(element.text().replace(/\s+/gu, ' ').trim() || link, link);
     }
     const trimmed = children.trim();
     if (!trimmed) return children;
@@ -115,7 +122,18 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
         : name === 'em' || name === 'i'
           ? `*${trimmed}*`
           : null;
+    if (inCell && /^(?:p|div|li|pre|dt|dd|h[1-6])$/u.test(name)) return `${trimmed}\n`;
     return formatted ? children.replace(trimmed, () => formatted) : children;
+  }
+
+  function renderInline(nodes: AnyNode[], inCell = false): string {
+    return nodes.map((node) => inline(node, inCell)).join('');
+  }
+
+  function cellText(cell: Cheerio<AnyNode>) {
+    return renderInline(cell.contents().toArray(), true)
+      .trim()
+      .replace(/ *\n */gu, '<br>');
   }
 
   const blocks: MarkdownBlock[] = [];
@@ -135,7 +153,7 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
       return;
     }
     if (!containsRestrictedLabel(nodes.map((node) => $(node).text()).join(''))) {
-      add(nodes.map(inline).join(''));
+      add(renderInline(nodes));
     }
   }
 
@@ -155,37 +173,33 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
       pending = [];
       const id = element.attr('id');
       const rn = element.is('p.randnummer') && id && /^\d+(?:\.\d+)?$/u.test(id) ? id : undefined;
-      const contents = () => element.contents().toArray().map(inline).join('').trim();
       if (rn) {
         const title = element.attr('title')?.trim();
         const label = title && !containsRestrictedLabel(title) ? `RN/${rn} ${title}` : `RN/${rn}`;
         add(`### ${escapeMarkdownInline(label)}`, { label, rn });
       } else if (element.is(headingSelector)) {
-        const label = element.text().replace(/\s+/gu, ' ').trim();
+        const heading = element.clone();
+        heading.find('br').replaceWith(' ');
+        const label = heading.text().replace(/\s+/gu, ' ').trim();
         const level = /^h[1-6]$/u.test(name) ? Number(name[1]) : 2;
-        if (label) add(`${'#'.repeat(level)} ${contents()}`, { label });
+        if (label)
+          add(`${'#'.repeat(level)} ${renderInline(element.contents().toArray()).trim()}`, {
+            label,
+          });
       } else if (name === 'hr') {
         add('---');
       } else if (name === 'p' || name === 'dt' || name === 'dd' || name === 'figcaption') {
         addInline(element.contents().toArray());
       } else if (name === 'li') {
-        const own = element
+        const children = element
           .contents()
           .toArray()
-          .filter((child) => !$(child).is('ul,ol'))
-          .map(inline)
-          .join('')
-          .trim();
+          .filter((child) => !$(child).is('ul,ol'));
+        const own = renderInline(children).trim();
         add(own ? `${element.parent().is('ol') ? '1.' : '-'} ${own}` : '');
         element.children('ul,ol').each((_, list) => walk($(list)));
-      } else if (name === 'tr') {
-        add(
-          element
-            .children('th,td')
-            .toArray()
-            .map((cell) => $(cell).contents().toArray().map(inline).join('').trim())
-            .join(' | '),
-        );
+      } else if (name === 'table') {
+        add(renderDocumentTable($, element, cellText, false));
       } else if (name === 'pre') {
         const plain = element.text();
         const fence = '`'.repeat(
