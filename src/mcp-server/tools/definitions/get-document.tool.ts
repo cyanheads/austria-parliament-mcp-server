@@ -89,7 +89,7 @@ export const getDocument = tool('atparl_get_document', {
     {
       reason: 'not_licensed',
       code: JsonRpcErrorCode.Forbidden,
-      when: 'The requested document family or variant is excluded.',
+      when: 'The requested document family or variant is excluded, including committee agendas available on Parliament’s website.',
       recovery: 'Use item metadata or choose an eligible parliamentary document.',
       thrownBy: 'service',
     },

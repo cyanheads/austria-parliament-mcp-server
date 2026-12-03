@@ -27,11 +27,13 @@ import {
   itemPath,
   primaryCitation,
   type ResolvedItem,
+  reportCitationMatchesPath,
   resolveItem,
   safeCitation,
   safeUrl,
 } from './item-identity.js';
 import { stageVotes } from './item-votes.js';
+import { reportAttribution } from './report-attribution.js';
 
 type Projection = { policy: Delistings; chamber: Chamber; period: string; excluded: Set<string> };
 type Related = ItemDetail['related_items'][number];
@@ -132,9 +134,12 @@ function personHref(value: string | null | undefined): { url: string; pad: strin
 
 const speechAnchors = z.array(sourceAnchor).nullish();
 const speechVideo = z.object({ url: z.string().nullish() }).nullish();
-function speeches(raw: RawStage['reden'], projection: Projection): ItemStage['speeches'] {
-  if (!raw) return [];
+function speeches(
+  raw: NonNullable<RawStage['reden']>,
+  projection: Projection,
+): NonNullable<ItemStage['speeches']> {
   const { header, rows } = raw.data;
+  if (!rows.length) return [];
   const column = (label: string, className: string) =>
     header.findIndex((entry) => entry.label === label || entry.class === className);
   const nameIndex = header.findIndex(
@@ -192,8 +197,11 @@ function stages(
   raw: RawStage[] | null | undefined,
   projection: Projection,
   phase: number | null,
-  question = false,
+  includeSpeeches: boolean,
+  mode: 'general' | 'question' | 'report' = 'general',
 ): ItemDetail['stages'] {
+  const question = mode === 'question';
+  const report = mode === 'report';
   return (raw ?? []).map((stage) => {
     const original = stage.text ?? '';
     const plain = textOf(original);
@@ -212,6 +220,13 @@ function stages(
       const parsed = new URL(url);
       const type = linkKind(parsed.pathname);
       const restricted = restrictedTarget(url);
+      if (report) {
+        if (parsed.origin !== ORIGIN || restricted) return [];
+        if (type === 'sitting') return [{ label: 'Plenary sitting', url, kind: type }];
+        if (type === 'committee') return [{ label: 'Committee', url, kind: type }];
+        if (type === 'item' && safeCitation(label)) return [{ label, url, kind: type }];
+        return [];
+      }
       if (restricted?.family === 'statement') return [];
       if (question && type !== 'sitting' && !(type === 'item' && restricted?.family === 'answer'))
         return [];
@@ -227,7 +242,7 @@ function stages(
           : legalText(label, projection);
       return [{ label: title ?? url, url, kind: type }];
     });
-    let text = legalText(original, projection);
+    let text = report ? null : legalText(original, projection);
     if (question) {
       if (kind === 'filing')
         text =
@@ -239,6 +254,11 @@ function stages(
       else if (kind === 'transmission') text = 'Übermittlung an die zuständige Stelle';
       else text = null;
     }
+    const turns =
+      mode !== 'general' || !stage.reden ? undefined : speeches(stage.reden, projection);
+    const speechFields = includeSpeeches
+      ? { speeches: turns ?? [] }
+      : turns && { speaker_count: turns.length };
     return {
       phase,
       date: isoDate(stage.date),
@@ -247,13 +267,13 @@ function stages(
       priority: stage.priority ?? null,
       links,
       protocol: protocol(stage.fsth, projection),
-      documents: question ? [] : documents(stage.documents, projection),
-      speeches: question ? [] : speeches(stage.reden, projection),
+      documents: mode === 'general' ? documents(stage.documents, projection) : [],
+      ...speechFields,
     };
   });
 }
 
-function relatedItems(history: History, projection: Projection): Related[] {
+function relatedItems(history: History, projection: Projection, report: boolean): Related[] {
   const related = new Map<string, Related>();
   const put = (
     href: string,
@@ -267,10 +287,17 @@ function relatedItems(history: History, projection: Projection): Related[] {
     if (!path || /\/(?:NR|BR)SITZ\//.test(path)) return;
     const target = restrictedTarget(path);
     if (target?.family === 'statement') return;
-    const restricted = target || /\/ME\//.test(path);
+    const relatesToReport = /^\/gegenstand\/(?:[IVX]+\/III|BR\/III-BR)\//.test(path);
+    const restricted = target || report || /\/ME\//.test(path);
     const existing = related.get(path);
     const safeRelationship =
-      target?.family === 'answer' ? 'Beantwortung' : legalText(relationship, projection);
+      target?.family === 'answer'
+        ? 'Beantwortung'
+        : report
+          ? relationship && /^(?:Bezug zu|Hauptgegenstand des Berichts|Bericht)$/.test(relationship)
+            ? relationship
+            : null
+          : legalText(relationship, projection);
     const relationships = [
       ...new Set([
         ...(existing?.relationships ?? []),
@@ -284,10 +311,12 @@ function relatedItems(history: History, projection: Projection): Related[] {
         ? citation && restrictedCitation(citation)?.canonical === target.citation
           ? citation
           : (existing?.citation ?? target.citation)
-        : citation && safeCitation(citation)
+        : citation &&
+            (relatesToReport ? reportCitationMatchesPath(citation, path) : safeCitation(citation))
           ? citation
           : (existing?.citation ?? null),
       title: restricted ? null : (legalText(subject, projection) ?? existing?.title ?? null),
+      ...(relatesToReport && { source: reportAttribution }),
       relationships,
     });
   };
@@ -367,7 +396,26 @@ function legalReferences(
   return { gazette, legal_references };
 }
 
-function historyDetail(history: History, resolved: ResolvedItem, policy: Delistings): ItemDetail {
+function historyPhases(history: History) {
+  const sourceBlocks = history.phase ?? [];
+  const blocks = new Map(sourceBlocks.map((phase) => [phase.id, phase]));
+  const available = history.progress ?? [];
+  const availableIds = new Set(available.map(({ id }) => id));
+  const ordered = [
+    ...available,
+    ...sourceBlocks
+      .filter((block) => !availableIds.has(block.id))
+      .map((block) => ({ id: block.id, name: block.name, empty: null })),
+  ];
+  return ordered.map((phase) => ({ phase, block: blocks.get(phase.id) }));
+}
+
+function historyDetail(
+  history: History,
+  resolved: ResolvedItem,
+  policy: Delistings,
+  includeSpeeches: boolean,
+): Partial<ItemDetail> {
   const chamber = history.gp_code === 'BR' ? 'BR' : 'NR';
   const period = history.nr_gp_code ?? (chamber === 'NR' ? history.gp_code : null);
   const group = itemTypes.find(
@@ -398,20 +446,42 @@ function historyDetail(history: History, resolved: ResolvedItem, policy: Delisti
   }
   excluded.delete('');
   const projection: Projection = { policy, chamber, period: period ?? '', excluded };
+  const identity = {
+    id: resolved.path.slice('/gegenstand/'.length),
+    citation: history.zitation,
+    chamber,
+    period,
+    type,
+    subtype: history.doktyp,
+  } as const;
+  if (type === 'report') {
+    const phases = historyPhases(history);
+    return {
+      ...identity,
+      subtype_label: subtype.label,
+      title: legalText(history.title, projection),
+      entry_date: isoDate(history.einlangen),
+      status: history.status ? { code: history.status.number ?? null, text: null } : null,
+      phases: phases.map(({ phase, block }) => ({
+        id: phase.id,
+        name: legalText(phase.name ?? block?.name, projection),
+        empty: phase.empty ?? null,
+        documents: [],
+      })),
+      stages: [
+        ...phases.flatMap(({ phase, block }) =>
+          stages(block?.stages, projection, phase.id, false, 'report'),
+        ),
+        ...stages(history.stages, projection, null, false, 'report'),
+      ],
+      related_items: relatedItems(history, projection, true),
+    };
+  }
   const phases: ItemDetail['phases'] = [];
   const orderedStages: ItemStage[] = [];
   const votes: ItemDetail['votes'] = [];
   if (!question) {
-    const blocks = new Map((history.phase ?? []).map((phase) => [phase.id, phase]));
-    const available = history.progress ?? [];
-    const ordered = [
-      ...available,
-      ...(history.phase ?? [])
-        .filter((block) => !available.some((entry) => entry.id === block.id))
-        .map((block) => ({ id: block.id, name: block.name, empty: null })),
-    ];
-    for (const phase of ordered) {
-      const block = blocks.get(phase.id);
+    for (const { phase, block } of historyPhases(history)) {
       const name = legalText(phase.name ?? block?.name, projection);
       const phaseChamber: Chamber = /(?:^|\s)BR\b/.test(name ?? '')
         ? 'BR'
@@ -419,7 +489,7 @@ function historyDetail(history: History, resolved: ResolvedItem, policy: Delisti
           ? 'NR'
           : chamber;
       const phaseProjection = { ...projection, chamber: phaseChamber };
-      const phaseStages = stages(block?.stages, phaseProjection, phase.id);
+      const phaseStages = stages(block?.stages, phaseProjection, phase.id, includeSpeeches);
       phases.push({
         id: phase.id,
         name,
@@ -432,7 +502,13 @@ function historyDetail(history: History, resolved: ResolvedItem, policy: Delisti
       );
     }
   }
-  const topStages = stages(history.stages, projection, null, question);
+  const topStages = stages(
+    history.stages,
+    projection,
+    null,
+    includeSpeeches,
+    question ? 'question' : 'general',
+  );
   orderedStages.push(...topStages);
   if (!question) votes.push(...stageVotes(topStages, null, chamber, projection.period));
   const filing = topStages.find((stage) => stage.kind === 'filing')?.text ?? '';
@@ -440,12 +516,7 @@ function historyDetail(history: History, resolved: ResolvedItem, policy: Delisti
   const terms = (field: History['topics']) =>
     (field?.data?.bubbles ?? []).flatMap(({ label }) => legalText(label, projection) ?? []);
   return {
-    id: resolved.path.slice('/gegenstand/'.length),
-    citation: history.zitation,
-    chamber,
-    period,
-    type,
-    subtype: history.doktyp,
+    ...identity,
     subtype_label: question
       ? subtype.label
       : (legalText(history.type, projection) ?? subtype.label),
@@ -473,7 +544,7 @@ function historyDetail(history: History, resolved: ResolvedItem, policy: Delisti
     stages: orderedStages,
     documents: question ? [] : documents(history.documents, projection),
     ...(question ? { gazette: [], legal_references: [] } : legalReferences(history, projection)),
-    related_items: question ? [] : relatedItems(history, projection),
+    related_items: question ? [] : relatedItems(history, projection, false),
     people: (history.names ?? []).flatMap((entry) => {
       const person = personHref(entry.url);
       const name = legalText(entry.name, projection);
@@ -520,6 +591,7 @@ function historyDetail(history: History, resolved: ResolvedItem, policy: Delisti
 /** Resolve a parliamentary item without fetching excluded document families. */
 export async function getItemHistory(
   input: ItemSelector,
+  includeSpeeches: boolean,
   signal: AbortSignal,
 ): Promise<z.infer<typeof itemHistoryOutput>> {
   const selected = resolveItem(input);
@@ -536,19 +608,24 @@ export async function getItemHistory(
     const citation = selected.citation ?? `${selected.path.split('/').at(-1)}/ME`;
     return { found: false, reason: 'reference_only', url, citation, source: source(url) };
   }
+  const [, , gp, ityp, number] = selected.path.split('/');
+  if (selected.mode === 'unsupported')
+    return { found: false, reason: 'unsupported_family', url, citation: null, family: ityp };
   const page = await request.page(selected.path, signal);
   if (!page) return { found: false, reason: 'not_found', url, citation: selected.citation };
   const parsed = historyEnvelope.safeParse(page);
   if (!parsed.success) upstreamContract('Parliament did not return a recognizable item history.');
   const { content } = parsed.data;
-  const [, , gp, ityp, number] = selected.path.split('/');
+  const report = ityp === 'III' || ityp === 'III-BR';
   if (content.deleted)
     return { found: false, reason: 'delisted', url: null, citation: selected.citation };
   if (
     content.gp_code !== gp ||
     content.ityp !== ityp ||
     String(content.inr) !== number ||
-    !safeCitation(content.zitation)
+    !(report
+      ? reportCitationMatchesPath(content.zitation, selected.path)
+      : safeCitation(content.zitation))
   )
     upstreamContract('Parliament returned a different record from the requested item path.');
   if (
@@ -557,5 +634,12 @@ export async function getItemHistory(
     !content.zitation.startsWith(`${selected.citation} und Zu `)
   )
     return { found: false, reason: 'not_found', url, citation: selected.citation };
-  return { found: true, url, ...historyDetail(content, selected, policy), source: source(url) };
+  return {
+    found: true,
+    url,
+    ...historyDetail(content, selected, policy, includeSpeeches),
+    source: report
+      ? { url, ...reportAttribution, changes: 'Normalized factual report metadata.' }
+      : source(url),
+  };
 }

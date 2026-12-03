@@ -11,11 +11,18 @@ const families = {
   'ANTR-BR': 'motion',
   AUB: 'committee_report',
   'AUB-BR': 'committee_report',
+  III: 'report',
+  'III-BR': 'report',
   BNR: 'resolution',
   PET: 'petition',
   J_JPR_M: 'written_question',
   'J_JPR_M-BR': 'written_question',
 } as const;
+
+const reportCitation = /^III-(?<number>[1-9]\d*)(?:-BR\/(?<year>\d{2}|\d{4}))? d\.B\.$/;
+const reportAddendum =
+  /^(III-[1-9]\d*)( d\.B\.)? und [Zz]u \1(-BR\/(?:\d{2}|\d{4}))? d\.B\.(?: \[(?:1 u\. 2|1-3)\])?$/;
+const replacedReport = /^\(Zu (III-[1-9]\d* d\.B\.)\)-\(Ersetzt \1\)$/;
 
 export type Chamber = 'NR' | 'BR';
 export type Family = (typeof families)[keyof typeof families];
@@ -52,6 +59,10 @@ export function safeUrl(value: string | null | undefined, policy: Delistings): s
 
 /** Canonical selector for published addenda that identify the same item. */
 export function primaryCitation(value: string): string {
+  const replacement = replacedReport.exec(value);
+  if (replacement?.[1]) return replacement[1];
+  const report = reportAddendum.exec(value);
+  if (report && !(report[2] && report[3])) return `${report[1]}${report[3] ?? ''} d.B.`;
   const parts = value.split(/ und [Zz]u /).map((part, index) => {
     const citation = index ? part.replace(/ \[1 u\. 2\]$/, '') : part;
     return citation.replace(/ d\.B$/, ' d.B.');
@@ -64,15 +75,30 @@ export function primaryCitation(value: string): string {
 }
 
 export function safeCitation(value: string): boolean {
-  return /^(?:[1-9]\d*(?: d\.B\.|\/[A-Z][A-Z0-9]*(?:\(E\))?(?:-BR)?(?:\/\d{2,4})?|\/BR d\.B\.)|[A-Z]+(?:-BR)?-[1-9]\d*(?:\/\d{2,4})?)(?: und [Zz]u [1-9]\d*\/[A-Z][A-Z0-9]*(?:\(E\))?(?:-BR)?(?:\/\d{2,4})?)*$/.test(
-    primaryCitation(value),
+  const primary = primaryCitation(value);
+  return (
+    reportCitation.test(primary) ||
+    /^(?:[1-9]\d*(?: d\.B\.|\/[A-Z][A-Z0-9]*(?:\(E\))?(?:-BR)?(?:\/\d{2,4})?|\/BR d\.B\.)|[A-Z]+(?:-BR)?-[1-9]\d*(?:\/\d{2,4})?)(?: und [Zz]u [1-9]\d*\/[A-Z][A-Z0-9]*(?:\(E\))?(?:-BR)?(?:\/\d{2,4})?)*$/.test(
+      primary,
+    )
+  );
+}
+
+/** Verify a published report citation names the report on its associated route. */
+export function reportCitationMatchesPath(citation: string, path: string): boolean {
+  const parts = reportCitation.exec(primaryCitation(citation))?.groups;
+  if (!parts) return false;
+  const [, , gp, type, number] = path.split('/');
+  return (
+    parts.number === number &&
+    (parts.year ? gp === 'BR' && type === 'III-BR' : gp !== 'BR' && type === 'III')
   );
 }
 
 export type ResolvedItem = {
   path: string;
   citation: string | null;
-  mode: 'history' | 'reference' | 'excluded';
+  mode: 'history' | 'reference' | 'excluded' | 'unsupported';
   period: string | null;
 };
 
@@ -85,6 +111,19 @@ export function resolveItem(selector: ItemSelector): ResolvedItem {
     invalidIdentifier();
   if (citation) {
     const value = primaryCitation(citation.trim().replace(/\s+/g, ' '));
+    const report = reportCitation.exec(value)?.groups;
+    if (report) {
+      const br = report.year !== undefined;
+      if (br === (period !== undefined)) invalidIdentifier();
+      const gp = br ? 'BR' : periodCode(period ?? '');
+      if (!br && !/^[IVX]+$/.test(gp)) invalidIdentifier();
+      return {
+        path: `/gegenstand/${gp}/${br ? 'III-BR' : 'III'}/${report.number}`,
+        citation: value,
+        mode: 'history',
+        period: br ? null : gp,
+      };
+    }
     const parts =
       /^(?<number>[1-9]\d*)(?: (?<db>d\.B\.)|\/(?<suffix>[A-Z][A-Z0-9]*(?:\(E\))?(?:-BR)?|BR d\.B\.)(?:\/(?<year>\d{2,4}))?)$/.exec(
         value,
@@ -130,18 +169,24 @@ export function resolveItem(selector: ItemSelector): ResolvedItem {
   const [, , gp, ityp] = path.split('/');
   if (!gp || !ityp) invalidIdentifier();
   if (gp !== 'BR' && periodCode(gp) !== gp) invalidIdentifier();
-  const matching = itemTypes.some(
-    (type) =>
-      type.chamber === (gp === 'BR' ? 'BR' : 'NR') &&
-      type.subtypes.some((subtype) => subtype.sample.ityp === ityp),
+  const groups = itemTypes.filter((type) =>
+    type.subtypes.some((subtype) => subtype.sample.ityp === ityp),
   );
-  const answer = restrictedFamily(ityp) === 'answer';
-  if (!matching && ityp !== 'ME' && !answer) invalidIdentifier();
+  const matching = groups.some((type) => type.chamber === (gp === 'BR' ? 'BR' : 'NR'));
+  const restricted = restrictedFamily(ityp);
+  if ((!matching && groups.length) || restricted === 'statement') invalidIdentifier();
   if (ityp === 'ME' && gp === 'BR') invalidIdentifier();
   return {
     path,
     citation: null,
-    mode: ityp === 'ME' ? 'reference' : answer ? 'excluded' : 'history',
+    mode:
+      ityp === 'ME'
+        ? 'reference'
+        : restricted === 'answer'
+          ? 'excluded'
+          : matching
+            ? 'history'
+            : 'unsupported',
     period: gp === 'BR' ? null : gp,
   };
 }

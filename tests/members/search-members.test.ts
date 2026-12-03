@@ -328,3 +328,206 @@ it('returns recovery for invalid dimensions and malformed roster rows', async ()
     return error instanceof McpError && error.cause === undefined;
   });
 });
+
+it('returns every recorded mandate after one matches a concrete period', async () => {
+  const current = {
+    gremium_name: 'Nationalrat',
+    gp_code: 'XXVIII',
+    gp_text_full_short: 'ab 24.10.2024: XXVIII. Gesetzgebungsperiode',
+  };
+  const other = {
+    gremium_name: 'Bundesrat',
+    gp_code: 'BR',
+    gp_text_full_short: 'ab 19.12.1945: Bundesrat',
+  };
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots('/person/702')
+      : Response.json(
+          filterEnvelope(
+            ['PERSON_NAME', 'ATTR_JSON'],
+            [['Alma', { pad_intern: 901, mandate_detail: [other, current] }]],
+          ),
+        ),
+  );
+  const result = await runToolContract(searchMembers, {
+    name_contains: 'Alma',
+    period: 'XXVIII.',
+    gender: 'W',
+  });
+  expect(result.structuredContent).toMatchObject({
+    count: 1,
+    filters: { chamber: 'NR', period: 'XXVIII' },
+    items: [
+      {
+        pad: '901',
+        mandates: [
+          { chamber: 'BR', period: 'ab 19.12.1945: Bundesrat' },
+          { chamber: 'NR', period: 'XXVIII' },
+        ],
+      },
+    ],
+  });
+  expect(contentText(result)).toContain('ab 19.12.1945: Bundesrat');
+});
+
+it('finds historical Nationalrat names in a chamber-wide roster before deduplicating and paging', async () => {
+  const nr = {
+    gremium_name: 'Nationalrat',
+    gp_code: 'XXVI.',
+    gp_text_full_short: 'Historical Nationalrat period',
+  };
+  const br = {
+    gremium_name: 'Bundesrat',
+    gp_code: 'BR',
+    gp_text_full_short: 'ab 19.12.1945: Bundesrat',
+  };
+  const row = (name: string, pad: number, mandate_detail = [br, nr]) => [
+    name,
+    { pad_intern: pad, fruehere_namen_nvg: 'Grüber', mandate_detail },
+  ];
+  const request = stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots('/person/702');
+    expect(url.pathname + url.search).toBe('/Filter/api/filter/data/409?js=eval&showAll=true');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      'ATTR_JSON.mandate_detail.gremium_name': ['Nationalrat'],
+      GESCHL_CODE: ['W'],
+      PRAES: ['J'],
+    });
+    return Response.json(
+      filterEnvelope(
+        ['PERSON_NAME', 'ATTR_JSON'],
+        [row('Özlem', 912), row('Alma', 702), row('Özlem', 912), row('Berta', 913, [br])],
+      ),
+    );
+  });
+  const input = {
+    period: 'ALL',
+    gender: 'W',
+    presidents_only: true,
+    name_contains: 'ruber',
+    limit: 1,
+  } as const;
+  const first = await runToolContract(searchMembers, input);
+  expect(first.structuredContent).toMatchObject({
+    filters: { chamber: 'NR', period: 'all', name_contains: 'ruber' },
+    items: [],
+    count: 2,
+    next_page: 2,
+    withheld_reason: 'delisted',
+  });
+  expect(contentText(first)).not.toContain('Alma');
+  const second = await runToolContract(searchMembers, { ...input, page: 2 });
+  expect(second.structuredContent).toMatchObject({
+    count: 2,
+    items: [
+      {
+        pad: '912',
+        mandates: [
+          { chamber: 'BR', period: 'ab 19.12.1945: Bundesrat' },
+          { chamber: 'NR', period: 'XXVI.' },
+        ],
+      },
+    ],
+    next_page: null,
+  });
+  expect(contentText(second)).toContain('XXVI.');
+  expect(contentText(second)).toContain('Grüber');
+  const tail = await runToolContract(searchMembers, { ...input, page: 3 });
+  expect(tail.structuredContent).toMatchObject({ count: 2, items: [], has_more: false });
+  expect(contentText(tail)).toContain('[]');
+  const zero = await runToolContract(searchMembers, {
+    ...input,
+    name_contains: 'Missing',
+    limit: 101,
+  });
+  expect(zero.structuredContent).toMatchObject({ count: 0, items: [], limit: 100 });
+  expect(contentText(zero)).toContain('No members matched NR across all periods');
+  expect(contentText(zero)).toContain('The requested limit was clamped to 100.');
+  expect(request.mock.calls.filter(([url]) => String(url).includes('/data/409'))).toHaveLength(1);
+});
+
+it('finds Bundesrat members in both eras while retaining the source era labels', async () => {
+  const eras = [
+    '01.12.1920 - 02.05.1934: Bundesrat in der Ersten Republik',
+    'ab 19.12.1945: Bundesrat',
+  ];
+  stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(JSON.parse(String(init?.body))).toEqual({
+      'ATTR_JSON.mandate_detail.gremium_name': ['Bundesrat'],
+    });
+    return Response.json(
+      filterEnvelope(
+        ['PERSON_NAME', 'ATTR_JSON'],
+        [
+          [
+            'Breitner Hugo',
+            {
+              pad_intern: 70,
+              mandate_detail: eras.map((gp_text_full_short) => ({
+                gremium_name: 'Bundesrat',
+                gp_code: 'BR',
+                gp_text_full_short,
+              })),
+            },
+          ],
+        ],
+      ),
+    );
+  });
+  const result = await runToolContract(searchMembers, {
+    chamber: 'BR',
+    period: 'all',
+    name_contains: 'eitner',
+  });
+  expect(result.structuredContent).toMatchObject({
+    count: 1,
+    items: [{ pad: '70', mandates: eras.map((period) => ({ chamber: 'BR', period })) }],
+  });
+  expect(contentText(result)).toContain('Bundesrat in der Ersten Republik');
+});
+
+it.each([
+  [{ name_contains: '' }, 'nonblank name_contains'],
+  [{ name_contains: '\u0301' }, 'nonblank name_contains'],
+  [{}, 'nonblank name_contains'],
+  [{ chamber: 'PN', name_contains: 'Alma' }, 'only available for NR and BR'],
+  [{ name_contains: 'Alma', club: 'FPÖ' }, 'concrete period'],
+  [{ name_contains: 'Alma', electoral_party: 'ÖVP' }, 'concrete period'],
+  [{ name_contains: 'Alma', bundesland: 'Wien' }, 'concrete period'],
+  [{ name_contains: 'Alma', constituency: 'Wien' }, 'concrete period'],
+] as const)(
+  'rejects incompatible all-period input %o before contacting Parliament',
+  async (input, explanation) => {
+    const request = stubParliament(() => robots());
+    const result = await runToolContract(searchMembers, { ...input, period: 'all' });
+    expect(result.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.ValidationError,
+        data: {
+          reason: 'invalid_filter',
+          recovery: { hint: expect.stringContaining('atparl_list_reference') },
+        },
+      },
+    });
+    expect(contentText(result)).toContain(explanation);
+    expect(contentText(result)).toContain('Use exact member values');
+    expect(request).not.toHaveBeenCalled();
+  },
+);
+
+it('rejects a whitespace-only name through the argument contract', async () => {
+  const request = stubParliament(() => robots());
+  const result = await runToolContract(searchMembers, { period: 'all', name_contains: ' ' });
+  expect(result.structuredContent).toMatchObject({
+    error: {
+      data: {
+        reason: 'invalid_arguments',
+        recovery: { hint: expect.stringContaining('name_contains') },
+      },
+    },
+  });
+  expect(contentText(result)).toContain('name_contains');
+  expect(request).not.toHaveBeenCalled();
+});

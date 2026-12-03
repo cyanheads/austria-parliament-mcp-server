@@ -13,6 +13,8 @@ for (const family of itemTypes) {
 
 const documentPattern =
   /^\/dokument\/([IVX]+|BR|BR1RP)\/([A-Z0-9-]+)\/([1-9]\d*)\/([A-Za-z0-9_-]+\.(?:html?|pdf))$/iu;
+const committeeAgendaPattern =
+  /^\/dokument\/(?:[IVX]+\/A-[A-Z0-9]+|BR\/A-[A-Z0-9]+-BR)\/[1-9]\d*\/\d+\/TO_\d+\.(?:html|pdf)$/u;
 const standardFile = /^(?:fname(?:orig)?|imfname)_\d+\.(?:html?|pdf)$/iu;
 const sittingFile = /^(?:(?:A_-_\d{2}_\d{2}_\d{2}_|TO_)\d+\.(?:html?|pdf)|Antragsliste\.pdf)$/iu;
 
@@ -37,6 +39,14 @@ export function documentPath(value: string) {
   const supplied = officialPath(value);
   const rn = /(?:#(?:RN\/)?|\/RN\/)(\d+(?:\.\d+)?)$/u.exec(supplied);
   const path = rn ? supplied.slice(0, rn.index) : supplied;
+  if (!rn && committeeAgendaPattern.test(path)) {
+    throw forbidden(
+      'Open the committee agenda on Parliament’s website. The agenda is outside the document allowlist.',
+      {
+        reason: 'not_licensed',
+      },
+    );
+  }
   if (!documentPattern.test(path)) {
     throw validationError(
       'Use an official /dokument/ URL with an HTML or PDF filename and optional RN anchor.',

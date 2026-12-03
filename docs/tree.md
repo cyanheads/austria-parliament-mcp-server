@@ -1,6 +1,6 @@
 # austria-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-02 11:24:50
+Generated on: 2026-12-03 01:11:30
 
 ```text
 austria-parliament-mcp-server/
@@ -167,7 +167,8 @@ austria-parliament-mcp-server/
 │   │       │   ├── item-history.ts
 │   │       │   ├── item-identity.ts
 │   │       │   ├── item-search.ts
-│   │       │   └── item-votes.ts
+│   │       │   ├── item-votes.ts
+│   │       │   └── report-attribution.ts
 │   │       ├── members/
 │   │       │   ├── get-member-record.ts
 │   │       │   ├── member-schemas.ts
@@ -190,6 +191,7 @@ austria-parliament-mcp-server/
 │   ├── items/
 │   │   ├── composite-citation.test.ts
 │   │   ├── get-item.test.ts
+│   │   ├── item-identity.test.ts
 │   │   └── search-items.test.ts
 │   ├── members/
 │   │   ├── get-member.test.ts

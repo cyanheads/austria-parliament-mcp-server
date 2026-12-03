@@ -11,7 +11,7 @@ import {
 
 export const getItem = tool('atparl_get_item', {
   description:
-    'Read an Austrian parliamentary history with stages, club votes, debates, documents and gazette references. Written questions expose procedural metadata.',
+    'Read Austrian item stages, club votes, debates, documents and gazette references. Stages show speech counts where available. Set include_speeches: true for full turns. Reports expose factual metadata. Written questions expose procedural metadata only. Official item links outside coverage return unsupported_family.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({
     id: blankAsUnset(z.string().trim().min(1)).describe(
@@ -21,7 +21,7 @@ export const getItem = tool('atparl_get_item', {
       'Official item URL from atparl_search_items or a /gegenstand/ path.',
     ),
     citation: blankAsUnset(z.string().trim().min(1)).describe(
-      'Official citation such as 203 d.B., 438/A(E)-BR/2026 or 11711/BR d.B.',
+      'Official citation such as 203 d.B., 438/A(E)-BR/2026, III-100 d.B. or III-928-BR/2026 d.B.',
     ),
     period: blankAsUnset(
       z.union([
@@ -36,7 +36,13 @@ export const getItem = tool('atparl_get_item', {
       .min(1)
       .optional()
       .describe(
-        'Return only these history fields alongside item identity and attribution, such as ["gazette", "votes"]. Omit for the full history.',
+        'Return only these history fields alongside item identity and attribution, such as ["gazette", "votes"]. Omit to return all history sections.',
+      ),
+    include_speeches: z
+      .boolean()
+      .optional()
+      .describe(
+        'Include the full speaker turns and links instead of counts when returning stages.',
       ),
   }),
   output: itemHistoryOutput,
@@ -58,7 +64,7 @@ export const getItem = tool('atparl_get_item', {
     {
       reason: 'not_licensed',
       code: JsonRpcErrorCode.Forbidden,
-      when: 'The requested family is outside licensed item content',
+      when: 'The requested item is a written answer',
       recovery: 'Read the written question history for procedural answer metadata.',
       thrownBy: 'service',
     },
@@ -70,8 +76,8 @@ export const getItem = tool('atparl_get_item', {
       thrownBy: 'service',
     },
   ],
-  async handler({ fields, ...selector }, ctx) {
-    const result = await getItemHistory(selector, ctx.signal);
+  async handler({ fields, include_speeches = false, ...selector }, ctx) {
+    const result = await getItemHistory(selector, include_speeches, ctx.signal);
     if (fields) {
       const selected = new Set(fields);
       for (const field of itemHistoryField.options) {

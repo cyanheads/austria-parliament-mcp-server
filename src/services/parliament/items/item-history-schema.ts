@@ -173,6 +173,12 @@ const stage = z
       .describe('Links published within the stage.'),
     protocol: z.array(protocol).describe('Protocol anchors listed for the stage.'),
     documents: z.array(document).describe('Licensed document groups published at the stage.'),
+    speaker_count: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe('Number of eligible speech turns when a stage lists speeches in outline mode.'),
     speeches: z
       .array(
         z
@@ -190,6 +196,7 @@ const stage = z
           })
           .describe('One listed speech.'),
       )
+      .optional()
       .describe('Speeches listed in the stage.'),
   })
   .describe('One ordered procedural stage.');
@@ -258,6 +265,13 @@ const historySections = z.object({
           url: nullableText.describe('Related item URL when available.'),
           citation: nullableText.describe('Related item’s published citation.'),
           title: nullableText.describe('Licensed related title when available.'),
+          source: z
+            .object({
+              attribution: z.string().describe('Rights holder and applicable terms.'),
+              license_url: z.string().describe('URL of the applicable terms.'),
+            })
+            .optional()
+            .describe('Separate attribution for related report metadata.'),
           relationships: z
             .array(z.string().describe('Source relationship label.'))
             .describe('All observed relationships to the related item.'),
@@ -308,7 +322,9 @@ const historySections = z.object({
           reading: z.number().int().nullable().describe('Explicitly identified reading number.'),
           decision: nullableText.describe('Published procedural decision description.'),
           outcome: nullableText.describe('Published outcome token, when identified.'),
-          text: nullableText.describe('Source text listing club positions.'),
+          text: nullableText.describe(
+            'Source text listing club positions or describing a split vote.',
+          ),
           clubs: z
             .array(
               club
@@ -347,14 +363,16 @@ export const itemHistoryOutput = z.object({
   citation: nullableText.optional().describe('Official item citation, if established or supplied.'),
   found: z.boolean().describe('Whether a licensed history is present.'),
   reason: z
-    .enum(['not_found', 'delisted', 'reference_only'])
+    .enum(['not_found', 'delisted', 'reference_only', 'unsupported_family'])
     .optional()
     .describe('Outcome when a history is unavailable.'),
   url: nullableText.describe('Official Parliament item page when available.'),
+  family: z.string().optional().describe('Parliament path family when outside item coverage.'),
   source: z
     .object({
       url: z.string().describe('Page supplying the source record.'),
       attribution: z.string().describe('Rights holder and applicable license.'),
+      license_url: z.string().optional().describe('URL of the applicable terms.'),
       changes: z.string().describe('How published data was transformed.'),
     })
     .optional()

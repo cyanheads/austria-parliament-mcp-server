@@ -1,5 +1,145 @@
 {
   "entries": {
+    "V": {
+      "NR": [],
+      "BR": [
+        {
+          "short_name": "SPÖ",
+          "code": null
+        },
+        {
+          "short_name": "ÖVP",
+          "code": null
+        }
+      ]
+    },
+    "X": {
+      "NR": [
+        {
+          "short_name": "ÖVP",
+          "code": null
+        }
+      ],
+      "BR": []
+    },
+    "XI": {
+      "NR": [
+        {
+          "short_name": "ÖVP",
+          "code": null
+        }
+      ],
+      "BR": []
+    },
+    "XIII": {
+      "NR": [
+        {
+          "short_name": "SPÖ",
+          "code": null
+        }
+      ],
+      "BR": []
+    },
+    "XV": {
+      "NR": [
+        {
+          "short_name": "SPÖ",
+          "code": null
+        }
+      ],
+      "BR": []
+    },
+    "XVI": {
+      "NR": [
+        {
+          "short_name": "SPÖ",
+          "code": null
+        }
+      ],
+      "BR": []
+    },
+    "XVII": {
+      "NR": [
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": null
+        }
+      ],
+      "BR": [
+        {
+          "short_name": "SPÖ",
+          "code": null
+        }
+      ]
+    },
+    "XVIII": {
+      "NR": [
+        {
+          "short_name": "OK",
+          "code": "A"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": null
+        }
+      ],
+      "BR": [
+        {
+          "short_name": "ÖVP",
+          "code": null
+        }
+      ]
+    },
+    "XIX": {
+      "NR": [
+        {
+          "short_name": "F",
+          "code": "F"
+        },
+        {
+          "short_name": "GRÜNE",
+          "code": null
+        },
+        {
+          "short_name": "L",
+          "code": "L"
+        },
+        {
+          "short_name": "OK",
+          "code": null
+        },
+        {
+          "short_name": "SPÖ",
+          "code": null
+        },
+        {
+          "short_name": "ÖVP",
+          "code": null
+        }
+      ],
+      "BR": [
+        {
+          "short_name": "F",
+          "code": "F"
+        },
+        {
+          "short_name": "OF",
+          "code": "A"
+        },
+        {
+          "short_name": "SPÖ",
+          "code": null
+        },
+        {
+          "short_name": "ÖVP",
+          "code": null
+        }
+      ]
+    },
     "XX": {
       "NR": [
         {

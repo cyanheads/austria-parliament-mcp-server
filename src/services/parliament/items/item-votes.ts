@@ -10,6 +10,17 @@ type StructuredVote = z.infer<typeof sourceVote>;
 const readingOrDecision =
   /(?:\b(?:in\s+)?(erster|zweiter|dritter|[123]\.)\s+Lesung\b)|(\b(?:angenommen|abgelehnt|beschlossen|kein Einspruch|keinen Einspruch|Einspruch zu erheben|Zustimmung erteilt)\b)/i;
 
+/** Hide parenthetical positions and separators without changing source offsets. */
+function topLevelText(text: string): string {
+  let depth = 0;
+  return text.replace(/[\s\S]/g, (char) => {
+    if (char === '(') depth++;
+    const visible = depth === 0 ? char : ' ';
+    if (char === ')' && depth > 0) depth--;
+    return visible;
+  });
+}
+
 function matchesResult(vote: Vote, result: NonNullable<StructuredVote['result']>): boolean {
   return (
     vote.clubs.length === result.length &&
@@ -31,12 +42,13 @@ export function stageVotes(
 ): Vote[] {
   const votes: Vote[] = [];
   for (const stage of stages) {
-    if (!stage.text) continue;
-    const match = readingOrDecision.exec(stage.text);
+    const text = stage.text;
+    if (!text) continue;
+    const match = readingOrDecision.exec(text);
     if (!match) continue;
     const outcome =
       /\b(angenommen|abgelehnt|beschlossen|mehrheitlich|einstimmig)\b/i
-        .exec(stage.text)?.[1]
+        .exec(text)?.[1]
         ?.toLowerCase() ?? null;
     const reading = match[1]
       ? /^e|^1/i.test(match[1])
@@ -45,38 +57,53 @@ export function stageVotes(
           ? 2
           : 3
       : null;
-    const positions = [
-      ...stage.text.matchAll(
-        /\b(Dafür|Dagegen)\s*:\s*(.*?)(?=(?:[,\s]+Dafür|[,\s]+Dagegen)\s*:|$)/giu,
-      ),
-    ];
+    const topLevel = topLevelText(text);
+    const split = /\bGetrennte Abstimmung\b/i.exec(topLevel);
+    const positions = split
+      ? []
+      : [
+          ...topLevel.matchAll(
+            /\b(Dafür|Dagegen)\s*:\s*(.*?)(?=(?:[,\s]+Dafür|[,\s]+Dagegen)\s*:|$)/giu,
+          ),
+        ];
     if (
       !positions.length &&
+      !split &&
       !outcome &&
       reading === null &&
-      !/Einspruch|Zustimmung/i.test(stage.text)
+      !/Einspruch|Zustimmung/i.test(text)
     )
       continue;
-    if (reading === null && !positions.length && /^Beschluss im /i.test(stage.text)) continue;
-    const clubs = positions.flatMap(([, position, names]) =>
-      (names ?? '')
-        .split(/[,;]\s*/)
-        .map((value) => value.trim())
-        .filter(Boolean)
-        .map((value) => ({
-          ...clubAlias(value, chamber, period, /^[A-Z]$/.test(value)),
-          seats: null,
-          in_favor: position?.toLocaleLowerCase('de-AT') === 'dafür',
-        })),
-    );
-    const [sourceVoteText] = positions;
+    if (reading === null && !positions.length && !split && /^Beschluss im /i.test(text)) continue;
+    const clubs = positions.flatMap((position) => {
+      const start = position.index + position[0].indexOf(':') + 1;
+      const names = topLevel.slice(start, position.index + position[0].length);
+      const inFavor = position[1]?.toLocaleLowerCase('de-AT') === 'dafür';
+      return [...names.matchAll(/[^,;]+/g)].flatMap((name) => {
+        const offset = start + name.index;
+        const value = text
+          .slice(offset, offset + name[0].length)
+          .replace(/\s*\(\s*(?:Dafür|Dagegen)\s*:.*$/isu, '')
+          .trim();
+        return value && value !== '-'
+          ? [
+              {
+                ...clubAlias(value, chamber, period, /^[A-Z]$/.test(value)),
+                seats: null,
+                in_favor: inFavor,
+              },
+            ]
+          : [];
+      });
+    });
+    const voteText = split ?? positions[0];
     votes.push({
       phase,
       chamber,
       reading,
-      decision: reading === null ? (stage.text.split('\n').at(0) ?? null) : null,
+      decision: reading === null ? (text.split('\n').at(0) ?? null) : null,
       outcome,
-      text: sourceVoteText ? stage.text.slice(sourceVoteText.index) : null,
+      text: voteText ? text.slice(voteText.index) : null,
       clubs,
     });
   }

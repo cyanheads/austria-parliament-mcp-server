@@ -16,7 +16,7 @@ import {
 /** Find Austrian Nationalrat, Bundesrat and historical assembly members. */
 export const searchMembers = tool('atparl_search_members', {
   description:
-    'Find Austrian parliamentary members by current or former name, period, chamber and mandate affiliation. Pass a returned PAD to atparl_get_member for biography, public functions or plenary speech links.',
+    'Find Austrian parliamentary members by current or former name, period, chamber and mandate affiliation. Use period all with a name to search the full Nationalrat or Bundesrat register. Pass a returned PAD to atparl_get_member for biography, public functions or plenary speech links.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({ ...memberFilters, ...paginationInput }),
   output: z.object({
@@ -26,7 +26,7 @@ export const searchMembers = tool('atparl_search_members', {
     filters: z
       .object({
         ...memberFilters,
-        period: z.string().describe('Effective period code or Bundesrat era label'),
+        period: z.string().describe('Effective period code, Bundesrat era code, or all'),
       })
       .describe('Effective roster filters'),
     source: memberSourceSchema.describe('Member index source and licence'),

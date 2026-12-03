@@ -44,11 +44,11 @@ export const memberFilters = {
         .string()
         .trim()
         .min(1)
-        .describe('Roman numeral, historical assembly code, or Bundesrat era'),
+        .describe('Roman numeral, historical assembly code, Bundesrat era, or all'),
       z.number().int().positive().describe('Nationalrat period number'),
     ]),
   ).describe(
-    'Nationalrat period as a Roman numeral or number, PN or KN for historical assemblies, or BR1, BR2 or an exact era label for Bundesrat. Omit to use the current period or the selected historical assembly.',
+    'Nationalrat period as a Roman numeral or number, PN or KN for historical assemblies, or BR1, BR2 or an exact era label for Bundesrat. Use all with name_contains for NR or BR without affiliation filters. Omit for the default period or era.',
   ),
   club: blankAsUnset(z.string().trim().min(1)).describe(
     'Exact member club name from atparl_list_reference with topic clubs, or a verified short name or unambiguous letter for the selected chamber and period.',
@@ -187,15 +187,28 @@ const germanNames = new Intl.Collator('de-AT');
 /** Search the scoped roster and apply all chamber, period and affiliation constraints to each mandate. */
 export async function searchMemberRecords(input: SearchInput, signal: AbortSignal) {
   const { chamber, gender, presidents_only, name_contains, page } = input;
-  const { era, concurrent } = scopeFor(input);
+  const allPeriods = typeof input.period === 'string' && input.period.toLowerCase() === 'all';
+  const needle = name_contains && fold(name_contains);
+  if (allPeriods) {
+    if (chamber !== 'NR' && chamber !== 'BR')
+      throw invalid('An all-period name search is only available for NR and BR.');
+    if (!needle) throw invalid('Supply a nonblank name_contains for an all-period search.');
+    if (affiliationKeys.some(([field]) => input[field] !== undefined))
+      throw invalid('Supply a concrete period when filtering by affiliation.');
+  }
+  const scope = allPeriods ? null : scopeFor(input);
   const period =
-    concurrent?.code ??
-    (era.member_chamber === 'BR' ? brCode(era) : (era.code ?? era.member_label));
+    scope === null
+      ? 'all'
+      : (scope.concurrent?.code ??
+        (scope.era.member_chamber === 'BR'
+          ? brCode(scope.era)
+          : (scope.era.code ?? scope.era.member_label)));
   const limit = Math.min(input.limit, 100);
   const dimensions: Record<string, string[]> = {
     [`${prefix}gremium_name`]: [chamberNames[chamber]],
-    [`${prefix}gp_text_full_short`]: [era.member_label],
   };
+  if (scope) dimensions[`${prefix}gp_text_full_short`] = [scope.era.member_label];
   const affiliations = affiliationKeys.flatMap(([field, key]) => {
     let value = input[field];
     if (value === undefined) return [];
@@ -222,14 +235,14 @@ export async function searchMemberRecords(input: SearchInput, signal: AbortSigna
   const source = getSource();
   const policy = await source.delistings(signal);
   const { rows, lastSync } = await source.filter(409, dimensions, { showAll: true }, signal);
-  const needle = name_contains && fold(name_contains);
-  const mandatePeriod = chamber === 'BR' ? era.member_label : era.code;
+  const mandatePeriod = chamber === 'BR' ? scope?.era.member_label : scope?.era.code;
+  const concurrent = scope?.concurrent;
   const matching = rows.map(parseMember).filter(({ member, searchNames }) => {
     if (needle && !searchNames.some((name) => fold(name).includes(needle))) return false;
     return member.mandates.some(
       (mandate) =>
         mandate.chamber === chamber &&
-        mandate.period === mandatePeriod &&
+        (allPeriods || mandate.period === mandatePeriod) &&
         affiliations.every(({ field, value }) => mandate[field] === value) &&
         (!concurrent ||
           (mandate.from !== null &&
@@ -257,8 +270,10 @@ export async function searchMemberRecords(input: SearchInput, signal: AbortSigna
   const club = affiliations.find(({ field }) => field === 'club')?.value;
   const notices = [];
   if (input.limit > limit) notices.push('The requested limit was clamped to 100.');
-  if (!count)
-    notices.push(`No members matched ${chamber} in ${period} with the requested filters.`);
+  if (!count) {
+    const where = allPeriods ? 'across all periods' : `in ${period}`;
+    notices.push(`No members matched ${chamber} ${where} with the requested filters.`);
+  }
   return {
     items,
     count,

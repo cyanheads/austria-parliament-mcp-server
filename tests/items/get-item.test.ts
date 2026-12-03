@@ -18,6 +18,200 @@ function history(content: object) {
 const bill = { gp_code: 'XXVIII', ityp: 'I', inr: 203, doktyp: 'RV', zitation: '203 d.B.' };
 const answerPath = '/gegenstand/XXVIII/AB/2521';
 
+it('preserves delisting priority and existing reference-only behavior', async () => {
+  const blocked = '/gegenstand/XXVIII/I/203';
+  const request = stubParliament((url) => {
+    expect(url.pathname).toBe('/robots.txt');
+    return robots(blocked);
+  });
+  const denied = await runToolContract(getItem, { url: origin + blocked, fields: ['title'] });
+  expect(denied.structuredContent).toEqual({
+    found: false,
+    reason: 'delisted',
+    url: null,
+    citation: null,
+  });
+  expect(contentText(denied)).toContain('delisted');
+  const draft = await runToolContract(getItem, { citation: '28/ME', period: 'XXVIII' });
+  expect(draft.structuredContent).toMatchObject({
+    found: false,
+    reason: 'reference_only',
+    url: `${origin}/gegenstand/XXVIII/ME/28`,
+  });
+  expect(contentText(draft)).toContain('reference_only');
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it('distinguishes unsupported item IDs and URLs without requesting their histories', async () => {
+  const blocked = '/gegenstand/XXVIII/GO/111';
+  const request = stubParliament((url) => {
+    expect(url.pathname).toBe('/robots.txt');
+    return robots(blocked);
+  });
+  for (const [selector, family, url] of [
+    [{ url: `${origin}/gegenstand/XXVIII/AS/28/` }, 'AS', '/gegenstand/XXVIII/AS/28'],
+    [{ id: 'XXVIII/GO/109' }, 'GO', '/gegenstand/XXVIII/GO/109'],
+  ] as const) {
+    const result = await runToolContract(getItem, { ...selector, fields: ['title'] });
+    expect(result.structuredContent).toEqual({
+      found: false,
+      reason: 'unsupported_family',
+      family,
+      url: origin + url,
+      citation: null,
+    });
+    expect(contentText(result)).toContain('unsupported_family');
+    expect(contentText(result)).toContain(origin + url);
+  }
+  const delisted = await runToolContract(getItem, { url: blocked });
+  expect(delisted.structuredContent).toMatchObject({ reason: 'delisted', url: null });
+  expect(contentText(delisted)).not.toContain(blocked);
+  expect(request).toHaveBeenCalledTimes(1);
+});
+
+it('follows the committee report to an attributable metadata-only report history', async () => {
+  const report = '/gegenstand/XXVIII/III/109';
+  const subsidiary = '/gegenstand/XXVIII/III/110';
+  const sitting = '/gegenstand/XXVIII/NRSITZ/81';
+  const agenda = '/dokument/XXVIII/A-RH/1/00933/TO_16767228.html';
+  const attachment = '/dokument/XXVIII/III/109/imfname_1667829.pdf';
+  const citation = 'III-109 und Zu III-109 d.B.';
+  const leak = 'Report narrative to withhold';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots(subsidiary);
+    if (url.pathname === '/gegenstand/XXVIII/I/790')
+      return history({
+        ...bill,
+        inr: 790,
+        doktyp: 'AUB',
+        zitation: '790 d.B.',
+        reference: [
+          {
+            url: report,
+            zitation: citation,
+            subject: 'Prüfbericht',
+            text: 'Hauptgegenstand des Berichts',
+          },
+        ],
+      });
+    expect(url.pathname).toBe(report);
+    return history({
+      gp_code: 'XXVIII',
+      ityp: 'III',
+      inr: 109,
+      doktyp: 'BRH',
+      zitation: citation,
+      title: 'Prüfbericht',
+      einlangen: '05.06.2026',
+      description: leak,
+      shortinfo: { teil1: leak },
+      status: { number: 3, description: leak },
+      documents: [{ title: leak, documents: [{ type: 'PDF', link: attachment }] }],
+      progress: [{ id: 3, name: 'Ausschussberatungen NR' }],
+      phase: [
+        {
+          id: 3,
+          stages: [
+            { date: '10.06.2026', text: `<a href="${sitting}">81. Sitzung</a>: ${leak}` },
+            { date: '30.06.2026', text: `<a href="${agenda}">Tagesordnung</a>: ${leak}` },
+          ],
+        },
+      ],
+      reference: [
+        { url: '/gegenstand/XXVIII/I/790', zitation: '790 d.B.', subject: leak },
+        { url: subsidiary, zitation: 'III-110 d.B.', subject: leak },
+      ],
+    });
+  });
+  const parent = await runToolContract(getItem, { id: 'XXVIII/I/790', fields: ['related_items'] });
+  expect(parent.structuredContent).toMatchObject({
+    source: { attribution: 'Parlament Österreich, CC BY 4.0' },
+    related_items: [
+      {
+        id: 'XXVIII/III/109',
+        title: 'Prüfbericht',
+        citation,
+        source: {
+          attribution: 'Parlament Österreich, website terms',
+          license_url: `${origin}/services/hilfe/nutzungsbedingungen/index.html`,
+        },
+      },
+    ],
+  });
+  expect(contentText(parent)).toContain(citation);
+  expect(contentText(parent)).toContain('website terms');
+  for (const selector of [
+    { id: 'XXVIII/III/109' },
+    { url: report },
+    { period: 'XXVIII', citation },
+    { period: 'XXVIII', citation: 'III-109 d.B.' },
+  ]) {
+    const result = await runToolContract(getItem, selector);
+    expect(result.structuredContent).toMatchObject({
+      found: true,
+      type: 'report',
+      title: 'Prüfbericht',
+      subtype: 'BRH',
+      entry_date: '2026-06-05',
+      citation,
+      url: origin + report,
+      status: { code: 3, text: null },
+      stages: [
+        { date: '2026-06-10', phase: 3, text: null, links: [{ url: origin + sitting }] },
+        { date: '2026-06-30', phase: 3, text: null, links: [] },
+      ],
+      related_items: [
+        { id: 'XXVIII/I/790', citation: '790 d.B.', title: null },
+        { id: 'XXVIII/III/110', citation: 'III-110 d.B.', title: null, url: null },
+      ],
+      source: { attribution: 'Parlament Österreich, website terms' },
+    });
+    for (const forbidden of [leak, attachment, agenda, subsidiary]) {
+      expect(JSON.stringify(result.structuredContent)).not.toContain(
+        forbidden.startsWith('/gegenstand/') ? origin + forbidden : forbidden,
+      );
+      expect(contentText(result)).not.toContain(
+        forbidden.startsWith('/gegenstand/') ? origin + forbidden : forbidden,
+      );
+    }
+    expect(contentText(result)).toContain('Prüfbericht');
+    expect(contentText(result)).toContain('website terms');
+  }
+});
+
+it('resolves Bundesrat reports by their published year and detects a mismatched year', async () => {
+  const report = '/gegenstand/BR/III-BR/928';
+  const citation = 'III-928-BR/2026 d.B.';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(url.pathname).toBe(report);
+    return history({
+      gp_code: 'BR',
+      nr_gp_code: 'XXVIII',
+      ityp: 'III-BR',
+      inr: 928,
+      doktyp: 'BRG-BR',
+      zitation: citation,
+    });
+  });
+  const result = await runToolContract(getItem, { citation });
+  expect(result.structuredContent).toMatchObject({
+    found: true,
+    type: 'report',
+    period: 'XXVIII',
+    chamber: 'BR',
+    citation,
+  });
+  expect(contentText(result)).toContain(citation);
+  const mismatch = await runToolContract(getItem, { citation: 'III-928-BR/2025 d.B.' });
+  expect(mismatch.structuredContent).toMatchObject({
+    found: false,
+    reason: 'not_found',
+    url: origin + report,
+  });
+  expect(contentText(mismatch)).toContain('not_found');
+});
+
 it('projects legislative history with nested stages, votes, speeches, and related records', async () => {
   const rn = '/dokument/XXVIII/NRSITZ/33/protokoll.html#130';
   const video = 'https://www.parlament.gv.at/mediathek/33';
@@ -118,7 +312,19 @@ it('projects legislative history with nested stages, votes, speeches, and relate
       ],
     });
   });
-  const result = await runToolContract(getItem, { citation: '203 d.B.', period: '28' });
+  const result = await runToolContract(getItem, {
+    citation: '203 d.B.',
+    period: '28',
+    include_speeches: true,
+  });
+  expect(result.structuredContent).toMatchObject({
+    stages: [
+      { speeches: [] },
+      { speeches: [{ name: 'Anna Beispiel' }] },
+      { speeches: [] },
+      { speeches: [] },
+    ],
+  });
   expect(result.structuredContent).toMatchObject({
     found: true,
     id: 'XXVIII/I/203',
@@ -276,6 +482,120 @@ it('projects legislative history with nested stages, votes, speeches, and relate
     expect(contentText(selected)).not.toContain(value);
 });
 
+it('keeps top-level club positions and confines phase seats to the matching reading', async () => {
+  const split = 'Getrennte Abstimmung (teils einstimmig (dafür: V, S))';
+  const decision = 'Dafür: ÖVP, SPÖ, GRÜNE, dagegen: FPÖ (dafür: V, S, A, G; dagegen: F)';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    return history({
+      ...bill,
+      phase: [
+        {
+          id: 4,
+          name: 'Plenarberatungen NR',
+          vote: { result: [{ text: 'ÖVP', code: 'V', fraction: 51, infavor: true }] },
+          stages: [
+            { text: `In zweiter Lesung angenommen<br>${split}` },
+            { text: 'In dritter Lesung angenommen<br>Dafür: ÖVP, dagegen: -' },
+          ],
+        },
+        {
+          id: 7,
+          name: 'Plenarberatungen BR',
+          stages: [{ text: `Kein Einspruch, angenommen<br>${decision}` }],
+        },
+      ],
+    });
+  });
+  const result = await runToolContract(getItem, { id: 'XXVIII/I/203', fields: ['votes'] });
+  expect(result.structuredContent).toMatchObject({
+    votes: [
+      { chamber: 'NR', reading: 2, text: split, clubs: [] },
+      { chamber: 'NR', reading: 3, clubs: [{ name: 'ÖVP', seats: 51, in_favor: true }] },
+      {
+        chamber: 'BR',
+        text: decision,
+        clubs: [
+          { name: 'ÖVP', seats: null, in_favor: true },
+          { name: 'SPÖ', seats: null, in_favor: true },
+          { name: 'GRÜNE', seats: null, in_favor: true },
+          { name: 'FPÖ', seats: null, in_favor: false },
+        ],
+      },
+    ],
+  });
+  expect(contentText(result)).toContain(split);
+  expect(contentText(result)).toContain(decision);
+  expect(contentText(result)).toContain('seats: 51');
+  expect(contentText(result)).not.toContain('name: FPÖ (dafür: V');
+});
+
+it('outlines phase and top-level stages by counting eligible speech turns', async () => {
+  const header = ['Name und Klub', 'Wortmeldungsart', 'Protokoll', 'Video'].map((label) => ({
+    label,
+  }));
+  const speech = ['Anna Beispiel (V)', 'Rede', null, null];
+  const hidden = ['<span hidden>Ausgeschlossen</span>', 'Rede', null, null];
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    return history({
+      ...bill,
+      phase: [
+        {
+          id: 4,
+          stages: [
+            { text: 'Debatte', reden: { data: { header, rows: [speech, hidden, speech] } } },
+          ],
+        },
+      ],
+      stages: [
+        { text: 'Leere Debatte', reden: { data: { header: [], rows: [] } } },
+        { text: 'Ohne Debatte' },
+      ],
+    });
+  });
+  for (const option of [{}, { include_speeches: false }]) {
+    const outline = await runToolContract(getItem, {
+      id: 'XXVIII/I/203',
+      fields: ['stages'],
+      ...option,
+    });
+    expect(outline.structuredContent).toMatchObject({
+      id: 'XXVIII/I/203',
+      source: { attribution: 'Parlament Österreich, CC BY 4.0' },
+      stages: [
+        { phase: 4, text: 'Debatte', speaker_count: 2 },
+        { phase: null, text: 'Leere Debatte', speaker_count: 0 },
+        { phase: null, text: 'Ohne Debatte' },
+      ],
+    });
+    expect(outline.structuredContent).not.toHaveProperty('stages.2.speaker_count');
+    expect(JSON.stringify(outline)).not.toContain('speeches');
+    expect(contentText(outline)).toContain('speaker_count: 2');
+    expect(contentText(outline)).toContain('speaker_count: 0');
+  }
+  const detail = await runToolContract(getItem, { id: 'XXVIII/I/203', include_speeches: true });
+  expect(detail.structuredContent).toMatchObject({
+    stages: [
+      { speeches: [{ name: 'Anna Beispiel' }, { name: 'Anna Beispiel' }] },
+      { speeches: [] },
+      { speeches: [] },
+    ],
+  });
+  expect(contentText(detail)).toContain('Anna Beispiel');
+  expect(contentText(detail)).not.toContain('Ausgeschlossen');
+  for (const include_speeches of [false, true]) {
+    const selected = await runToolContract(getItem, {
+      id: 'XXVIII/I/203',
+      fields: ['votes'],
+      include_speeches,
+    });
+    expect(selected.structuredContent).toMatchObject({ found: true, votes: [] });
+    expect(selected.structuredContent).not.toHaveProperty('stages');
+    expect(contentText(selected)).not.toContain('speeches');
+  }
+});
+
 it('withholds a restricted subject copied across a line break', async () => {
   stubParliament((url) => {
     if (url.pathname === '/robots.txt') return robots();
@@ -317,20 +637,20 @@ it('preserves an empty requested section and a missing history outcome', async (
   expect(contentText(missing)).not.toContain('gazette');
 });
 
-it.each([{ fields: [] }, { fields: ['unknown'] }])(
-  'rejects empty or unrecognized history fields (%j) at the schema boundary',
-  async ({ fields }) => {
+it.each([{ fields: [] }, { fields: ['unknown'] }, { include_speeches: 'sometimes' }])(
+  'rejects invalid history options (%j) at the schema boundary',
+  async (option) => {
     const request = stubParliament(() => {
       throw new Error('Unexpected request');
     });
     const result = await runToolContract<Parameters<typeof runToolContract>[0]>(getItem, {
       id: 'XXVIII/I/203',
-      fields,
+      ...option,
     });
     expect(result.structuredContent).toMatchObject({
       error: { code: JsonRpcErrorCode.InvalidParams, data: { reason: 'invalid_arguments' } },
     });
-    expect(contentText(result)).toContain('fields');
+    expect(contentText(result)).toContain(Object.keys(option)[0]);
     expect(request).not.toHaveBeenCalled();
   },
 );
@@ -350,7 +670,18 @@ it.each([{ blocked: false }, { blocked: true }])(
         title: 'Private question title',
         description: 'Private description',
         stages: [
-          { date: '15.07.2025', text: 'Einlangen im Nationalrat (Frist: 15.09.2025)' },
+          {
+            date: '15.07.2025',
+            text: 'Einlangen im Nationalrat (Frist: 15.09.2025)',
+            reden: {
+              data: {
+                header: ['Name und Klub', 'Wortmeldungsart', 'Protokoll', 'Video'].map((label) => ({
+                  label,
+                })),
+                rows: [['Private speaker', 'Rede', null, null]],
+              },
+            },
+          },
           { date: '15.07.2025', text: 'Übermittlung an das Bundesministerium' },
           {
             date: '15.09.2025',
@@ -410,6 +741,16 @@ it.each([{ blocked: false }, { blocked: true }])(
     expect(contentText(result)).toContain('2521/AB');
     expect(contentText(result)).toContain('2025-09-15');
     expect(contentText(result)).toContain('Bundesministerium');
+    expect(JSON.stringify(result)).not.toMatch(/speaker_count|speeches/);
+    const detail = await runToolContract(getItem, {
+      url: `${origin}/gegenstand/XXVIII/J/3000/`,
+      include_speeches: true,
+    });
+    expect(detail.structuredContent).toMatchObject({
+      stages: [{ speeches: [] }, { speeches: [] }, { speeches: [] }, { speeches: [] }],
+    });
+    expect(contentText(detail)).not.toContain('speaker_count');
+    expect(JSON.stringify(detail)).not.toContain('Private speaker');
     expect(JSON.stringify(result)).not.toMatch(/Private|portrait|Antworttext/);
     if (blocked) expect(JSON.stringify(result)).not.toContain(answerPath);
     else expect(contentText(result)).toContain(answerPath);

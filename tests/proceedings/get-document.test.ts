@@ -230,6 +230,9 @@ it('reports direct PDF, delisted, missing, incompatible, and forbidden documents
     },
   });
   expect(contentText(unsupported)).toContain('choose an eligible parliamentary document');
+  expect(contentText(unsupported)).toContain(
+    'Written questions, answers, and statements are excluded.',
+  );
   const historicalItem = await runToolContract(getDocument, {
     url: historicalPdf.replace('/BRSITZ/', '/AUB-BR/'),
   });
@@ -274,6 +277,56 @@ it('reports direct PDF, delisted, missing, incompatible, and forbidden documents
   });
   expect(contentText(bad)).toContain('retain the request ID');
   expect(request).toHaveBeenCalledTimes(7);
+});
+
+it.each([
+  '/dokument/XXVIII/A-VF/1/00938/TO_16964577.html',
+  '/dokument/XXVIII/A-VF/1/00938/TO_16964577.pdf',
+  '/dokument/BR/A-JU-BR/1/00114/TO_17040530.html',
+  '/dokument/BR/A-JU-BR/1/00114/TO_17040530.pdf',
+])('rejects the official committee agenda %s as ineligible before fetching', async (path) => {
+  const request = stubParliament(() => {
+    throw new Error('Unexpected request');
+  });
+  const result = await runToolContract(getDocument, { url: origin + path });
+  expect(result.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.Forbidden, data: { reason: 'not_licensed' } },
+  });
+  expect(contentText(result)).toContain('Open the committee agenda on Parliament’s website.');
+  expect(contentText(result)).toContain('choose an eligible parliamentary document');
+  expect(request).not.toHaveBeenCalled();
+});
+
+it.each([
+  '/dokument/XXVIII/A-VF/1/00938/fname_16964577.html',
+  '/dokument/XXVIII/A-VF/1/00938/TO_16964577.html#9',
+  '/dokument/XXVIII/A-JU-BR/1/00114/TO_17040530.html',
+  '/dokument/BR/A-VF/1/00938/TO_16964577.pdf',
+])('rejects malformed committee agenda paths or selectors %s', async (url) => {
+  const request = stubParliament(() => {
+    throw new Error('Unexpected request');
+  });
+  const result = await runToolContract(getDocument, { url });
+  expect(result.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.ValidationError, data: { reason: 'invalid_identifier' } },
+  });
+  expect(contentText(result)).toContain('at most one selector');
+  expect(request).not.toHaveBeenCalled();
+});
+
+it.each([
+  '/dokument/XXVIII/III/100/imfname_1667829.pdf',
+  '/dokument/BR/III-BR/928/imfname_1768566.pdf',
+])('keeps report attachments outside the document allowlist %s', async (url) => {
+  const request = stubParliament(() => {
+    throw new Error('Unexpected request');
+  });
+  const result = await runToolContract(getDocument, { url });
+  expect(result.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.Forbidden, data: { reason: 'not_licensed' } },
+  });
+  expect(contentText(result)).toContain('choose an eligible parliamentary document');
+  expect(request).not.toHaveBeenCalled();
 });
 
 it('passes caller cancellation through the in-flight document fetch', async () => {

@@ -7,6 +7,20 @@ import { contentText, filterEnvelope, origin, robots, stubParliament } from '../
 
 afterEach(() => vi.unstubAllGlobals());
 
+it('retains the scope of the current chamber club vocabulary', async () => {
+  const result = await runToolContract(listReference, {
+    topic: 'clubs',
+    chamber: 'BR',
+    period: 'XXVIII',
+  });
+  expect(result.structuredContent).toMatchObject({
+    entries: expect.arrayContaining([
+      expect.objectContaining({ code: 'OF', letter: 'A', chamber: 'BR' }),
+    ]),
+  });
+  expect(contentText(result)).toContain('OF');
+});
+
 it('rejects an unrecognized reference selector', async () => {
   const input = { topic: 'topics' as const, chambers: 'NR' };
   const result = await runToolContract(listReference, input);
@@ -14,6 +28,26 @@ it('rejects an unrecognized reference selector', async () => {
     error: { data: { reason: 'invalid_arguments' } },
   });
   expect(contentText(result)).toContain('chambers');
+});
+
+it('lists historical club tags by chamber and explains an empty vocabulary', async () => {
+  const nr = await runToolContract(listReference, { topic: 'clubs', chamber: 'NR', period: 'XIX' });
+  const br = await runToolContract(listReference, { topic: 'clubs', chamber: 'BR', period: 'XIX' });
+  expect(nr.structuredContent).toMatchObject({
+    entries: ['F', 'GRÜNE', 'L', 'OK', 'SPÖ', 'ÖVP'].map((code) => ({ code, chamber: 'NR' })),
+  });
+  expect(br.structuredContent).toMatchObject({
+    entries: ['F', 'OF', 'SPÖ', 'ÖVP'].map((code) => ({ code, chamber: 'BR' })),
+  });
+  expect(contentText(nr)).toContain('GRÜNE');
+  expect(contentText(br)).toContain('OF');
+  const empty = await runToolContract(listReference, { topic: 'clubs', period: 'I' });
+  expect(empty.structuredContent).toMatchObject({
+    entries: [],
+    notice: expect.stringContaining('period I'),
+    member_filters: expect.any(Array),
+  });
+  expect(contentText(empty)).toContain('period I');
 });
 
 it('advertises the two Nationalrat resolution subtypes with their verified BS path', async () => {
@@ -42,6 +76,33 @@ it('advertises the two Nationalrat resolution subtypes with their verified BS pa
   expect(contentText(result)).toContain('Beschluss Wahlen');
 });
 
+it('advertises the report subtypes for the chamber-specific filter and history routes', async () => {
+  const result = await runToolContract(listReference, { topic: 'item_types' });
+  const entries = listReference.output
+    .parse(result.structuredContent)
+    .entries.filter(({ family }) => family === 'report');
+  expect(
+    entries.map(({ code, chamber, vhg, path_type, citation_suffix }) => [
+      code,
+      chamber,
+      vhg,
+      path_type,
+      citation_suffix,
+    ]),
+  ).toEqual([
+    ...['BENQ', 'BEU', 'BRA', 'BRG', 'BRH', 'BV'].map((code) => [code, 'NR', 'III', 'III', 'III']),
+    ...['BEU-BR', 'BRG-BR', 'BV-BR'].map((code) => [code, 'BR', 'III-BR', 'III-BR', 'III-BR']),
+  ]);
+  for (const entry of entries)
+    expect(entry.source).toEqual({
+      attribution: 'Parlament Österreich, website terms',
+      license_url: `${origin}/services/hilfe/nutzungsbedingungen/index.html`,
+    });
+  expect(contentText(result)).toContain('Bericht des Rechnungshofes');
+  expect(contentText(result)).toContain('BRG-BR');
+  expect(contentText(result)).toContain('website terms');
+});
+
 it('returns bundled source labels, selectors and unknown speech kinds without network access', async () => {
   const request = stubParliament(() => {
     throw new Error('Unexpected network request');
@@ -50,6 +111,9 @@ it('returns bundled source labels, selectors and unknown speech kinds without ne
   expect(periods.structuredContent).toMatchObject({
     entries: expect.arrayContaining([
       expect.objectContaining({ code: 'BR1', end_date: '1934-05-02' }),
+      expect.objectContaining({ code: 'XIX', item_period: true }),
+      expect.objectContaining({ code: 'V', item_period: true }),
+      expect.objectContaining({ code: 'IV', item_period: false }),
       expect.objectContaining({ code: 'BR2', end_date: null }),
       expect.objectContaining({ code: 'PN', start_date: '1918-10-21' }),
     ]),

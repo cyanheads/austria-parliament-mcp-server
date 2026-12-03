@@ -77,6 +77,182 @@ function index(rows: unknown[][], count = rows.length, pages = count ? 1 : 0) {
   });
 }
 
+it.each([
+  ['NR', 'III', 'BRH', 'XXVIII/III/109', 'III-109 und Zu III-109 d.B.'],
+  ['BR', 'III-BR', 'BRG-BR', 'BR/III-BR/928', 'III-928-BR/2026 d.B.'],
+] as const)(
+  'searches only the %s report vocabulary and credits the website terms',
+  async (chamber, vhg, subtype, id, citation) => {
+    const path = `/gegenstand/${id}`;
+    stubParliament((url, init) => {
+      if (url.pathname === '/robots.txt') return robots();
+      expect(url.pathname).toBe('/Filter/api/filter/data/101');
+      expect(JSON.parse(String(init?.body))).toEqual({
+        NRBR: [chamber],
+        VHG: [vhg],
+        GP_CODE: ['XXVIII'],
+        DOKTYP: [subtype],
+      });
+      return index([
+        [
+          path,
+          citation,
+          chamber,
+          'XXVIII',
+          vhg,
+          subtype,
+          500,
+          'Bericht',
+          '05.06.2026',
+          '3',
+          null,
+          ['Bildung'],
+          null,
+          null,
+          null,
+          null,
+          null,
+          null,
+          'Report narrative to withhold',
+        ],
+      ]);
+    });
+    const result = await runToolContract(searchItems, { type: 'report', chamber, subtype });
+    expect(result.structuredContent).toMatchObject({
+      count: 1,
+      filters: { type: 'report', types: ['report'], chambers: [chamber] },
+      items: [
+        {
+          id,
+          type: 'report',
+          chamber,
+          subtype,
+          citation,
+          title: 'Bericht',
+          entry_date: '2026-06-05',
+          third_reading_vote: null,
+        },
+      ],
+      source: {
+        attribution: 'Parlament Österreich, website terms',
+        license_url: `${origin}/services/hilfe/nutzungsbedingungen/index.html`,
+      },
+    });
+    expect(contentText(result)).toContain(citation);
+    expect(contentText(result)).toContain('website terms');
+    expect(JSON.stringify(result.structuredContent)).not.toContain('Report narrative to withhold');
+    expect(contentText(result)).not.toContain('Report narrative to withhold');
+  },
+);
+
+it('requires explicit report scope and keeps CC BY attribution on the default corpus', async () => {
+  const request = stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(JSON.parse(String(init?.body)).VHG).not.toEqual(expect.arrayContaining(['III']));
+    return index([]);
+  });
+  const subsetWithoutType = await runToolContract(searchItems, { subtype: 'BRH' });
+  expect(subsetWithoutType.structuredContent).toMatchObject({
+    error: { data: { reason: 'invalid_filter' } },
+  });
+  expect(contentText(subsetWithoutType)).toContain('Use atparl_list_reference');
+  expect(request).not.toHaveBeenCalled();
+  const result = await runToolContract(searchItems, { chamber: 'NR' });
+  expect(result.structuredContent).toMatchObject({
+    items: [],
+    count: 0,
+    filters: {
+      types: [
+        'government_bill',
+        'motion',
+        'committee_report',
+        'resolution',
+        'petition',
+        'written_question',
+      ],
+    },
+    source: { attribution: 'Parlament Österreich, CC BY 4.0' },
+  });
+  expect(contentText(result)).toContain('CC BY 4.0');
+});
+
+it('reports empty report matches, clamped limits, and pages past the last candidate', async () => {
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(url.searchParams.get('pagesize')).toBe('100');
+    return index([], url.searchParams.get('page') === '2' ? 1 : 0);
+  });
+  for (const [page, count, notice] of [
+    [1, 0, 'No parliamentary items matched'],
+    [2, 1, 'This page is beyond the end'],
+  ] as const) {
+    const result = await runToolContract(searchItems, {
+      type: 'report',
+      chamber: 'NR',
+      page,
+      limit: 101,
+    });
+    expect(result.structuredContent).toMatchObject({
+      page,
+      count,
+      limit: 100,
+      items: [],
+      has_more: false,
+      next_page: null,
+      notices: [expect.stringContaining('clamped to 100'), expect.stringContaining(notice)],
+      source: { attribution: 'Parlament Österreich, website terms' },
+    });
+    expect(contentText(result)).toContain(notice);
+    expect(contentText(result)).toContain('clamped to 100');
+  }
+});
+
+it('pages across both report chambers and withholds a mismatched citation', async () => {
+  const nr = (id: number, citation: string, order: number) => [
+    `/gegenstand/XXVIII/III/${id}`,
+    citation,
+    'NR',
+    'XXVIII',
+    'III',
+    'BRH',
+    order,
+  ];
+  const br = (id: number, order: number) => [
+    `/gegenstand/BR/III-BR/${id}`,
+    `III-${id}-BR/2026 d.B.`,
+    'BR',
+    'XXVIII',
+    'III-BR',
+    'BRG-BR',
+    order,
+  ];
+  stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots('/gegenstand/BR/III-BR/929');
+    const chamber = JSON.parse(String(init?.body)).NRBR[0];
+    expect(url.searchParams.get('page')).toBe('1');
+    return chamber === 'NR'
+      ? index([nr(109, 'III-109 d.B.', 40), nr(110, 'III-111 d.B.', 20)])
+      : index([br(929, 30), br(930, 10)]);
+  });
+  const first = await runToolContract(searchItems, { type: 'report', limit: 2 });
+  expect(first.structuredContent).toMatchObject({
+    items: [{ id: 'XXVIII/III/109' }],
+    count: 4,
+    withheld: 1,
+    next_page: 2,
+  });
+  const second = await runToolContract(searchItems, { type: 'report', limit: 2, page: 2 });
+  expect(second.structuredContent).toMatchObject({
+    items: [{ id: 'BR/III-BR/930' }],
+    count: 4,
+    notices: ['Withheld 1 candidate with an unrecognized Parliament citation.'],
+    next_page: null,
+  });
+  expect(contentText(first)).toContain('III-109 d.B.');
+  expect(contentText(second)).toContain('unrecognized Parliament citation');
+  expect(contentText(second)).toContain('III-930-BR/2026 d.B.');
+});
+
 it('sends exact index dimensions and projects the bill vote, status, and licensed metadata', async () => {
   stubParliament((url, init) => {
     if (url.pathname === '/robots.txt') return robots();
@@ -147,6 +323,26 @@ it('sends exact index dimensions and projects the bill vote, status, and license
     `${origin}/gegenstand/XXVIII/I/735`,
   ])
     expect(contentText(result)).toContain(value);
+});
+
+it('accepts a historical club tag and drops only blank club values', async () => {
+  stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(JSON.parse(String(init?.body))).toMatchObject({ GP_CODE: ['XIX'], FRAK_CODE: ['L'] });
+    const row = bill(10, 10);
+    row[0] = '/gegenstand/XIX/I/10';
+    row[3] = 'XIX';
+    row[fields.indexOf('FRAK_CODE')] = [' ', 'L', ''];
+    return index([row]);
+  });
+  const result = await runToolContract(searchItems, {
+    chamber: 'NR',
+    period: 'XIX',
+    type: 'government_bill',
+    club: 'L',
+  });
+  expect(result.structuredContent).toMatchObject({ items: [{ clubs: [{ name: 'L' }] }] });
+  expect(contentText(result)).toContain('name: L');
 });
 
 it('withholds a full candidate page, then returns the next page and the count past the end', async () => {

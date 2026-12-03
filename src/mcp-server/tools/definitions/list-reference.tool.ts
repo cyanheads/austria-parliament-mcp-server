@@ -11,6 +11,7 @@ import {
   viennaTimestamp,
 } from '../../../services/parliament/common.js';
 import { familyOf } from '../../../services/parliament/items/item-identity.js';
+import { reportAttribution } from '../../../services/parliament/items/report-attribution.js';
 import { ORIGIN } from '../../../services/parliament/parliament-origin.js';
 import {
   CURRENT_PERIOD,
@@ -61,6 +62,13 @@ const entry = z.object({
   vhg: z.string().optional().describe('Parliament’s own group code for this item subtype.'),
   path_type: z.string().optional().describe('Document type in the official item path.'),
   citation_suffix: z.string().optional().describe('Observed citation suffix.'),
+  source: z
+    .object({
+      attribution: z.string().describe('Rights holder and applicable terms.'),
+      license_url: z.string().describe('URL of the applicable terms.'),
+    })
+    .optional()
+    .describe('Separate attribution for report subtype metadata.'),
   letter: z
     .string()
     .nullable()
@@ -139,8 +147,14 @@ export const listReference = tool('atparl_list_reference', {
         'Synchronization timestamp of the last queried committee index, with Austrian offset. Omitted for other topics.',
       ),
     source: z.string().describe('Parliament dataset or filter form URL.'),
-    credit: z.string().describe('Source and licence attribution.'),
+    credit: z.string().describe('Default source and licence attribution.'),
   }),
+  enrichment: {
+    notice: z
+      .string()
+      .optional()
+      .describe('Item club vocabulary coverage for the requested scope.'),
+  },
   errors: [
     {
       reason: 'invalid_filter',
@@ -182,7 +196,7 @@ export const listReference = tool('atparl_list_reference', {
             chamber: row.member_chamber,
             start_date: row.start_date,
             end_date: row.end_date,
-            item_period: row.listed_item_period,
+            item_period: row.item_period,
           })),
         };
       case 'topics':
@@ -208,17 +222,19 @@ export const listReference = tool('atparl_list_reference', {
         return {
           ...base,
           entries: [
-            ...itemTypes.flatMap((group) =>
-              group.subtypes.map((sub) => ({
+            ...itemTypes.flatMap((group) => {
+              const family = familyOf(group.vhg);
+              return group.subtypes.map((sub) => ({
                 code: sub.doktyp,
                 label: sub.label,
                 chamber: group.chamber,
-                family: familyOf(group.vhg),
+                family,
                 vhg: group.vhg,
                 path_type: sub.sample.ityp,
                 citation_suffix: sub.sample.citation_suffix,
-              })),
-            ),
+                ...(family === 'report' && { source: reportAttribution }),
+              }));
+            }),
             {
               code: 'ME',
               label: 'Ministerialentwurf',
@@ -242,6 +258,10 @@ export const listReference = tool('atparl_list_reference', {
                 chamber: ch,
               });
           }
+        if (entries.length === 0)
+          ctx.enrich.notice(
+            `The reference table has no item club tags for ${input.chamber ?? 'either chamber'} in period ${period}. Member register filters are listed separately.`,
+          );
         return {
           ...base,
           entries,

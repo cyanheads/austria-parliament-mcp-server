@@ -22,7 +22,15 @@ import {
   topics,
 } from '../reference-data.js';
 import { type FilterRow, getSource } from '../source.js';
-import { type Chamber, type Family, familyOf, itemPath, safeCitation } from './item-identity.js';
+import {
+  type Chamber,
+  type Family,
+  familyOf,
+  itemPath,
+  reportCitationMatchesPath,
+  safeCitation,
+} from './item-identity.js';
+import { reportAttribution } from './report-attribution.js';
 
 const positiveNumber = z.number().int().positive();
 const exactTerm = z.string().min(1);
@@ -30,6 +38,7 @@ const itemFamily = z.enum([
   'government_bill',
   'motion',
   'committee_report',
+  'report',
   'resolution',
   'petition',
   'written_question',
@@ -39,7 +48,7 @@ export const itemSearchInput = z.strictObject({
     'NR for Nationalrat or BR for Bundesrat. Omit for both.',
   ),
   type: blankAsUnset(itemFamily).describe(
-    'Item family from atparl_list_reference with topic item_types.',
+    'Item family from atparl_list_reference with topic item_types. Select report explicitly to search report metadata.',
   ),
   subtype: blankAsUnset(z.string().trim().min(1)).describe(
     'Item subtype code from atparl_list_reference with topic item_types.',
@@ -170,6 +179,7 @@ export const itemSearchOutput = z.object({
   filters: z
     .object({
       ...itemSearchInput.omit({ page: true, limit: true, period: true }).shape,
+      type: itemFamily.optional().describe('Item family selected by the caller, if restricted.'),
       period: z
         .string()
         .optional()
@@ -198,6 +208,7 @@ export const itemSearchOutput = z.object({
     .object({
       url: z.string().describe('Official Parliament search page.'),
       attribution: z.string().describe('Rights holder and applicable license.'),
+      license_url: z.string().optional().describe('URL of the applicable terms.'),
       changes: z.string().describe('How published index data was transformed.'),
     })
     .describe('Source attribution.'),
@@ -214,12 +225,14 @@ function invalidFilter(message: string): never {
 }
 
 function scopesFor(input: SearchInput): SearchScope[] {
-  const selected = itemTypes.filter(
-    (entry) =>
+  const selected = itemTypes.filter((entry) => {
+    const type = familyOf(entry.vhg);
+    return (
       (!input.chamber || input.chamber === entry.chamber) &&
-      (!input.type || input.type === familyOf(entry.vhg)) &&
-      (!input.subtype || entry.subtypes.some((subtype) => subtype.doktyp === input.subtype)),
-  );
+      (input.type ? input.type === type : type !== 'report') &&
+      (!input.subtype || entry.subtypes.some((subtype) => subtype.doktyp === input.subtype))
+    );
+  });
   if (!selected.length)
     invalidFilter(
       'The chamber, type and subtype must name a supported combination from atparl_list_reference.',
@@ -323,11 +336,13 @@ function rowOf(raw: FilterRow, scope: SearchScope) {
     upstreamContract('The item index returned an out-of-scope row.');
   const status = row.STATUS == null ? null : Number(row.STATUS);
   const restricted = type === 'written_question';
+  const report = type === 'report';
+  const metadataOnly = restricted || report;
   const statusLabel =
     statusesAndPhases.statuses.find((option) => option.code === status)?.label ?? null;
-  const yes = restricted ? [] : list(raw.VOTE_YES);
-  const no = restricted ? [] : list(raw.VOTE_NO);
-  const voteText = restricted || !row.VOTE_TEXT ? null : textOf(row.VOTE_TEXT);
+  const yes = metadataOnly ? [] : list(raw.VOTE_YES);
+  const no = metadataOnly ? [] : list(raw.VOTE_NO);
+  const voteText = metadataOnly || !row.VOTE_TEXT ? null : textOf(row.VOTE_TEXT);
   const item: z.infer<typeof searchRow> = {
     id: path.slice('/gegenstand/'.length),
     url: `${ORIGIN}${path}`,
@@ -336,7 +351,7 @@ function rowOf(raw: FilterRow, scope: SearchScope) {
     period: row.GP_CODE,
     type,
     subtype: row.DOKTYP,
-    subtype_label: restricted ? subtype.label : row.DOKTYP_LANG ? textOf(row.DOKTYP_LANG) : null,
+    subtype_label: metadataOnly ? subtype.label : row.DOKTYP_LANG ? textOf(row.DOKTYP_LANG) : null,
     title: restricted || !row.PFAD ? null : textOf(row.PFAD),
     entry_date: isoDate(row.DATUM_VON),
     status: { code: status, label: statusLabel },
@@ -345,11 +360,19 @@ function rowOf(raw: FilterRow, scope: SearchScope) {
     keywords: restricted ? [] : list(raw.SW),
     eurovoc: restricted ? [] : list(raw.EUROVOC),
     person_pads: list(raw.PAD_INTERN).filter((pad) => /^[1-9]\d*$/.test(pad)),
-    clubs: list(raw.FRAK_CODE).map((name) => clubAlias(name, row.NRBR, row.GP_CODE, false)),
+    clubs: list(raw.FRAK_CODE)
+      .filter((name) => name.trim() !== '')
+      .map((name) => clubAlias(name, row.NRBR, row.GP_CODE, false)),
     third_reading_vote:
       yes.length || no.length || voteText ? { in_favor: yes, against: no, text: voteText } : null,
   };
-  return { order: BigInt(row.WENTRY_ID), item, recognizedCitation: safeCitation(row.ZITATION) };
+  return {
+    order: BigInt(row.WENTRY_ID),
+    item,
+    recognizedCitation: report
+      ? reportCitationMatchesPath(row.ZITATION, path)
+      : safeCitation(row.ZITATION),
+  };
 }
 
 function dimensionsFor(
@@ -586,8 +609,12 @@ export async function searchItemIndex(
     notices,
     source: {
       url: `${ORIGIN}/recherchieren/gegenstaende/`,
-      attribution: 'Parlament Österreich, CC BY 4.0',
-      changes: 'Normalized index fields with licensed metadata only.',
+      ...(input.type === 'report'
+        ? { ...reportAttribution, changes: 'Normalized factual report metadata.' }
+        : {
+            attribution: 'Parlament Österreich, CC BY 4.0',
+            changes: 'Normalized index fields with licensed metadata only.',
+          }),
     },
   };
 }

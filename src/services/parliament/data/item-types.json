@@ -596,6 +596,157 @@
           "count": 10
         }
       ]
+    },
+    {
+      "chamber": "NR",
+      "vhg": "III",
+      "label": "Berichte",
+      "group_count": 5263,
+      "subtypes": [
+        {
+          "doktyp": "BENQ",
+          "label": "Bericht über Parlamentarische Enquete",
+          "sample": {
+            "citation": "III-305 d.B.",
+            "citation_form": "report_nr",
+            "citation_suffix": "III",
+            "ityp": "III",
+            "path": "/gegenstand/XXV/III/305",
+            "row_label": "Bericht über Parlamentarische Enquete",
+            "vhg2": "BENQ",
+            "period": "XXV"
+          },
+          "count": 27
+        },
+        {
+          "doktyp": "BEU",
+          "label": "Bericht der Bundesregierung zu EU-Themen",
+          "sample": {
+            "citation": "III-1113 d.B.",
+            "citation_form": "report_nr",
+            "citation_suffix": "III",
+            "ityp": "III",
+            "path": "/gegenstand/XXVII/III/1113",
+            "row_label": "Bericht der Bundesregierung zu EU-Themen",
+            "vhg2": "BEU",
+            "period": "XXVII"
+          },
+          "count": 286
+        },
+        {
+          "doktyp": "BRA",
+          "label": "Bundesrechnungsabschluss",
+          "sample": {
+            "citation": "III-1161 d.B.",
+            "citation_form": "report_nr",
+            "citation_suffix": "III",
+            "ityp": "III",
+            "path": "/gegenstand/XXVII/III/1161",
+            "row_label": "Bundesrechnungsabschluss",
+            "vhg2": "BRA",
+            "period": "XXVII"
+          },
+          "count": 80
+        },
+        {
+          "doktyp": "BRG",
+          "label": "Bericht der Bundesregierung",
+          "sample": {
+            "citation": "III-1242 d.B.",
+            "citation_form": "report_nr",
+            "citation_suffix": "III",
+            "ityp": "III",
+            "path": "/gegenstand/XXVII/III/1242",
+            "row_label": "Bericht der Bundesregierung",
+            "vhg2": "BRG",
+            "period": "XXVII"
+          },
+          "count": 3814
+        },
+        {
+          "doktyp": "BRH",
+          "label": "Bericht des Rechnungshofes",
+          "sample": {
+            "citation": "III-1237 d.B.",
+            "citation_form": "report_nr",
+            "citation_suffix": "III",
+            "ityp": "III",
+            "path": "/gegenstand/XXVII/III/1237",
+            "row_label": "Bericht des Rechnungshofes",
+            "vhg2": "BRH",
+            "period": "XXVII"
+          },
+          "count": 994
+        },
+        {
+          "doktyp": "BV",
+          "label": "Bericht der Volksanwaltschaft",
+          "sample": {
+            "citation": "III-1135 d.B.",
+            "citation_form": "report_nr",
+            "citation_suffix": "III",
+            "ityp": "III",
+            "path": "/gegenstand/XXVII/III/1135",
+            "row_label": "Bericht der Volksanwaltschaft",
+            "vhg2": "BV",
+            "period": "XXVII"
+          },
+          "count": 62
+        }
+      ]
+    },
+    {
+      "chamber": "BR",
+      "vhg": "III-BR",
+      "label": "Berichte - BR",
+      "group_count": 800,
+      "subtypes": [
+        {
+          "doktyp": "BEU-BR",
+          "label": "Bericht der Bundesregierung zu EU-Themen - BR",
+          "sample": {
+            "citation": "III-915-BR/2026 d.B.",
+            "citation_form": "report_br",
+            "citation_suffix": "III-BR",
+            "ityp": "III-BR",
+            "path": "/gegenstand/BR/III-BR/915",
+            "row_label": "Bericht der Bundesregierung zu EU-Themen - BR",
+            "vhg2": "BEU-BR",
+            "period": "XXVIII"
+          },
+          "count": 285
+        },
+        {
+          "doktyp": "BRG-BR",
+          "label": "Bericht der Bundesregierung - BR",
+          "sample": {
+            "citation": "III-935-BR/2026 d.B.",
+            "citation_form": "report_br",
+            "citation_suffix": "III-BR",
+            "ityp": "III-BR",
+            "path": "/gegenstand/BR/III-BR/935",
+            "row_label": "Bericht der Bundesregierung - BR",
+            "vhg2": "BRG-BR",
+            "period": "XXVIII"
+          },
+          "count": 481
+        },
+        {
+          "doktyp": "BV-BR",
+          "label": "Bericht der Volksanwaltschaft - BR",
+          "sample": {
+            "citation": "III-920-BR/2026 d.B.",
+            "citation_form": "report_br",
+            "citation_suffix": "III-BR",
+            "ityp": "III-BR",
+            "path": "/gegenstand/BR/III-BR/920",
+            "row_label": "Bericht der Volksanwaltschaft - BR",
+            "vhg2": "BV-BR",
+            "period": "XXVIII"
+          },
+          "count": 34
+        }
+      ]
     }
   ],
   "sources": [

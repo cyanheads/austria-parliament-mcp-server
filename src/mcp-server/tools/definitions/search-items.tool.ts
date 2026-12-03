@@ -10,7 +10,7 @@ import {
 
 export const searchItems = tool('atparl_search_items', {
   description:
-    'Find Austrian parliamentary items in either chamber, newest entered first, by family, filing date, procedural status, topic, title, person or club. Pass a returned ID to atparl_get_item for the procedural history. Written questions expose procedural metadata only.',
+    'Find Austrian parliamentary items in either chamber, newest entered first, by family, filing date, procedural status, topic, title, person or club. Pass a returned ID to atparl_get_item for the procedural history. Select type: report explicitly to find factual report metadata. Written questions expose procedural metadata only.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: itemSearchInput,
   output: itemSearchOutput,
