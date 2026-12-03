@@ -95,6 +95,7 @@ it('applies strict local filters, then sorts and paginates candidates before exc
     data_as_of: '2026-06-17T10:00:00+02:00',
   });
   expect(contentText(first)).toContain('delisted');
+  expect(contentText(first)).not.toContain('beyond the end');
   const second = await runToolContract(searchSittings, { ...input, page: 2 });
   expect(second.structuredContent).toMatchObject({
     items: [
@@ -122,8 +123,13 @@ it('applies strict local filters, then sorts and paginates candidates before exc
   });
   expect(contentText(third)).toContain('null');
   const tail = await runToolContract(searchSittings, { ...input, page: 4 });
-  expect(tail.structuredContent).toMatchObject({ items: [], count: 3, next_page: null });
-  expect(contentText(tail)).toContain('[]');
+  expect(tail.structuredContent).toMatchObject({
+    items: [],
+    count: 3,
+    next_page: null,
+    notices: ['This page is beyond the end of the matching items.'],
+  });
+  expect(contentText(tail)).toContain('This page is beyond the end of the matching items.');
   expect(request).toHaveBeenCalledTimes(2);
 });
 

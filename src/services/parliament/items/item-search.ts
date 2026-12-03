@@ -3,10 +3,12 @@ import { z } from '@cyanheads/mcp-ts-core';
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../blank-as-unset.js';
 import {
+  beyondEndNotice,
   exclusiveDateEnd,
   fold,
   isoDate,
   textOf,
+  uppercaseIdentifier,
   upstreamContract,
   viennaTimestamp,
 } from '../common.js';
@@ -31,6 +33,7 @@ import {
   safeCitation,
 } from './item-identity.js';
 import { reportAttribution } from './report-attribution.js';
+import { parseRollCallTally, rollCallTally } from './roll-call.js';
 
 const positiveNumber = z.number().int().positive();
 const exactTerm = z.string().min(1);
@@ -51,7 +54,7 @@ export const itemSearchInput = z.strictObject({
     'Item family from atparl_list_reference with topic item_types. Select report explicitly to search report metadata.',
   ),
   subtype: blankAsUnset(z.string().trim().min(1)).describe(
-    'Item subtype code from atparl_list_reference with topic item_types.',
+    'Item subtype code from atparl_list_reference with topic item_types. Case-insensitive.',
   ),
   period: blankAsUnset(
     z.union([
@@ -160,6 +163,7 @@ const searchRow = z
           .describe('Clubs voting in favor.'),
         against: z.array(z.string().describe('Club short name.')).describe('Clubs voting against.'),
         text: z.string().nullable().describe('Source vote wording.'),
+        roll_call: rollCallTally.optional(),
       })
       .nullable()
       .describe('Third-reading vote summary when indexed.'),
@@ -343,6 +347,11 @@ function rowOf(raw: FilterRow, scope: SearchScope) {
   const yes = metadataOnly ? [] : list(raw.VOTE_YES);
   const no = metadataOnly ? [] : list(raw.VOTE_NO);
   const voteText = metadataOnly || !row.VOTE_TEXT ? null : textOf(row.VOTE_TEXT);
+  const voteComment =
+    voteText?.toLowerCase() === 'namentliche abstimmung' && typeof raw.VOTE_COMMENT === 'string'
+      ? textOf(raw.VOTE_COMMENT)
+      : '';
+  const rollCall = voteComment ? parseRollCallTally(voteComment) : undefined;
   const item: z.infer<typeof searchRow> = {
     id: path.slice('/gegenstand/'.length),
     url: `${ORIGIN}${path}`,
@@ -364,7 +373,14 @@ function rowOf(raw: FilterRow, scope: SearchScope) {
       .filter((name) => name.trim() !== '')
       .map((name) => clubAlias(name, row.NRBR, row.GP_CODE, false)),
     third_reading_vote:
-      yes.length || no.length || voteText ? { in_favor: yes, against: no, text: voteText } : null,
+      yes.length || no.length || voteText
+        ? {
+            in_favor: yes,
+            against: no,
+            text: voteComment ? `${voteText} (${voteComment})` : voteText,
+            ...(rollCall ? { roll_call: rollCall } : {}),
+          }
+        : null,
   };
   return {
     order: BigInt(row.WENTRY_ID),
@@ -524,9 +540,12 @@ async function queryPage(
 
 /** Query the index in WENTRY_ID order and apply record exclusions to the selected page. */
 export async function searchItemIndex(
-  input: SearchInput,
+  requested: SearchInput,
   signal: AbortSignal,
 ): Promise<z.infer<typeof itemSearchOutput>> {
+  const input = requested.subtype
+    ? { ...requested, subtype: uppercaseIdentifier(requested.subtype) }
+    : requested;
   const { page, limit: suppliedLimit, period: suppliedPeriod, ...filters } = input;
   const limit = Math.min(suppliedLimit, 100);
   if (input.date_from && input.date_to && input.date_from > input.date_to)
@@ -588,7 +607,7 @@ export async function searchItemIndex(
         "Keywords and EuroVoc terms use exact, case-sensitive values. Copy them from a result's keywords or eurovoc fields.",
       );
   }
-  if (count && !rows.length) notices.push('This page is beyond the end of the matching items.');
+  if (count && !rows.length) notices.push(beyondEndNotice);
   return {
     items,
     count,

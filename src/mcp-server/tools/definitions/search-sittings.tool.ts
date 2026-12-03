@@ -3,6 +3,7 @@ import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../../../services/parliament/blank-as-unset.js';
 import {
+  beyondEndNotice,
   exclusiveDateEnd,
   formatRecord,
   isoDate,
@@ -230,6 +231,7 @@ export const searchSittings = tool('atparl_search_sittings', {
     if (input.limit > limit) notices.push('The requested limit was clamped to 100.');
     if (!rows.length)
       notices.push('No published sittings match the effective period and date window.');
+    if (rows.length && !candidates.length) notices.push(beyondEndNotice);
     const has_more = offset + limit < rows.length;
     return {
       items,

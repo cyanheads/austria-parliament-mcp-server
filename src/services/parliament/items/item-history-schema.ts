@@ -1,5 +1,6 @@
 /** Parliament history payloads and the licensed item detail schema. */
 import { z } from '@cyanheads/mcp-ts-core';
+import { rollCallTally } from './roll-call.js';
 
 const optionalText = z.string().nullish();
 const optionalList = <T extends z.ZodType>(schema: T) => z.array(schema).nullish();
@@ -322,9 +323,8 @@ const historySections = z.object({
           reading: z.number().int().nullable().describe('Explicitly identified reading number.'),
           decision: nullableText.describe('Published procedural decision description.'),
           outcome: nullableText.describe('Published outcome token, when identified.'),
-          text: nullableText.describe(
-            'Source text listing club positions or describing a split vote.',
-          ),
+          text: nullableText.describe('Published club positions or other wording for this vote.'),
+          roll_call: rollCallTally.optional(),
           clubs: z
             .array(
               club

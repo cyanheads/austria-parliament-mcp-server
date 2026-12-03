@@ -6,6 +6,14 @@ import { ORIGIN } from './parliament-origin.js';
 import { restrictedCitation, restrictedTarget } from './restricted-record.js';
 import type { Delistings } from './source.js';
 
+/** Notice for an empty candidate page when the search has matches. */
+export const beyondEndNotice = 'This page is beyond the end of the matching items.';
+
+/** Fold the ASCII case of caller-supplied Parliament identifiers. */
+export function uppercaseIdentifier(value: string): string {
+  return value.replace(/[a-z]/g, (letter) => letter.toUpperCase());
+}
+
 /** Throw the typed failure for a Parliament payload that breaks its observed contract. */
 export function upstreamContract(message: string): never {
   throw serializationError(message, { reason: 'upstream_contract' });

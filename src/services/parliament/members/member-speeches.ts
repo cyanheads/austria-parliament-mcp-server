@@ -1,6 +1,13 @@
 /** Filter-251 speech-index projection and pagination. */
 import { z } from '@cyanheads/mcp-ts-core';
-import { isoDate, linksOf, textOf, upstreamContract, viennaTimestamp } from '../common.js';
+import {
+  beyondEndNotice,
+  isoDate,
+  linksOf,
+  textOf,
+  upstreamContract,
+  viennaTimestamp,
+} from '../common.js';
 import { ORIGIN } from '../parliament-origin.js';
 import { trySittingPath } from '../proceedings/sitting-path.js';
 import { containsRestrictedLabel } from '../restricted-record.js';
@@ -150,6 +157,9 @@ export async function memberSpeeches(
     .filter((candidate) => !candidate.blocked)
     .map((candidate) => candidate.item);
   const withheld = candidates.length - items.length;
+  const notices: string[] = [];
+  if (requestedLimit > limit) notices.push('The requested limit was clamped to 100.');
+  if (count && !candidates.length) notices.push(beyondEndNotice);
   return {
     items,
     count,
@@ -159,7 +169,7 @@ export async function memberSpeeches(
     withheld,
     ...(withheld ? { withheld_reason: 'delisted' } : {}),
     data_as_of: lastSync ? viennaTimestamp(lastSync) : null,
-    notices: requestedLimit > limit ? ['The requested limit was clamped to 100.'] : [],
+    notices,
     source: {
       publisher: 'Parlament Österreich',
       url: `${ORIGIN}/Filter/api/filter/data/251`,

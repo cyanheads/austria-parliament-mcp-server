@@ -530,6 +530,130 @@ it('keeps top-level club positions and confines phase seats to the matching read
   expect(contentText(result)).not.toContain('name: FPÖ (dafür: V');
 });
 
+it('leaves the vote wording empty on a stage with only a procedural outcome', async () => {
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    return history({
+      ...bill,
+      phase: [
+        {
+          id: 4,
+          name: 'Plenarberatungen NR',
+          stages: [{ text: 'Gesetzesvorschlag in zweiter Lesung <b>angenommen</b>' }],
+        },
+      ],
+    });
+  });
+  const result = await runToolContract(getItem, { id: 'XXVIII/I/203', fields: ['votes'] });
+  expect(result.structuredContent).toMatchObject({
+    votes: [{ reading: 2, outcome: 'angenommen', text: null, clubs: [] }],
+  });
+  expect(contentText(result)).toContain('text: null');
+  expect(contentText(result)).not.toContain('roll_call');
+});
+
+it('keeps parenthetical breakdowns and unanimity without inventing club positions', async () => {
+  const majority = 'mehrstimmig (dafür: S, tlw. V)';
+  const changing = 'wechselnde Mehrheiten (dafür: S, V, T bzw. S, V, B, T)';
+  const positions = 'Dafür: SPÖ, dagegen: STRONACH ( V teilweise dafür )';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    return history({
+      ...bill,
+      gp_code: 'XXIV',
+      phase: [
+        {
+          id: 4,
+          name: 'Plenarberatungen NR',
+          stages: [
+            { text: `Abänderungsantrag angenommen<br>${positions}` },
+            { text: `In zweiter Lesung angenommen<br>${changing}` },
+            { text: `In dritter Lesung angenommen<br>${majority}` },
+          ],
+        },
+        {
+          id: 7,
+          name: 'Plenarberatungen BR',
+          stages: [{ text: 'Keinen Einspruch zu erheben, <b>angenommen</b><br>Einstimmig' }],
+        },
+      ],
+    });
+  });
+  const result = await runToolContract(getItem, { id: 'XXIV/I/203', fields: ['votes'] });
+  expect(result.structuredContent).toMatchObject({
+    votes: [
+      {
+        reading: null,
+        text: positions,
+        clubs: [
+          { name: 'SPÖ', code: 'S', in_favor: true, seats: null },
+          { name: 'STRONACH', code: 'T', in_favor: false, seats: null },
+        ],
+      },
+      { reading: 2, text: changing, clubs: [] },
+      { reading: 3, text: majority, clubs: [] },
+      { chamber: 'BR', text: 'Einstimmig', clubs: [] },
+    ],
+  });
+  for (const snippet of [changing, majority, positions, 'text: Einstimmig', 'name: STRONACH'])
+    expect(contentText(result)).toContain(snippet);
+  expect(contentText(result)).not.toContain('name: STRONACH (');
+});
+
+it('keeps complete roll-call tallies on their own stages and retains incomplete wording', async () => {
+  const nr =
+    'Namentliche Abstimmung (abgegebene Stimmen: 176; davon Ja-Stimmen: 105, Nein-Stimmen: 71)';
+  const br = 'Namentliche Abstimmung (abgegebene Stimmen: 59; 40 Ja-Stimmen, 19 Nein-Stimmen)';
+  const incomplete = 'Namentliche Abstimmung (abgegebene Stimmen: 10)';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    return history({
+      ...bill,
+      phase: [
+        {
+          id: 4,
+          name: 'Plenarberatungen NR',
+          vote: {
+            code: '_namen',
+            comment: 'abgegebene Stimmen: 176; davon Ja-Stimmen: 105, Nein-Stimmen: 71',
+          },
+          stages: [
+            { text: `In zweiter Lesung angenommen<br>${incomplete}` },
+            { text: `In dritter Lesung angenommen<br>${nr}` },
+          ],
+        },
+        {
+          id: 7,
+          name: 'Plenarberatungen BR',
+          stages: [{ text: `Keinen Einspruch zu erheben, angenommen<br>${br}` }],
+        },
+      ],
+    });
+  });
+  const result = await runToolContract(getItem, { id: 'XXVIII/I/203', fields: ['votes'] });
+  expect(result.structuredContent).toMatchObject({
+    votes: [
+      { reading: 2, text: incomplete, clubs: [] },
+      { reading: 3, text: nr, clubs: [], roll_call: { cast: 176, yes: 105, no: 71 } },
+      { chamber: 'BR', text: br, clubs: [], roll_call: { cast: 59, yes: 40, no: 19 } },
+    ],
+  });
+  expect(result.structuredContent).not.toHaveProperty('votes.0.roll_call');
+  for (const snippet of [
+    nr,
+    br,
+    incomplete,
+    'cast: 176',
+    'yes: 105',
+    'no: 71',
+    'cast: 59',
+    'yes: 40',
+    'no: 19',
+  ])
+    expect(contentText(result)).toContain(snippet);
+  expect(contentText(result).match(/roll_call:/gu)).toHaveLength(2);
+});
+
 it('outlines phase and top-level stages by counting eligible speech turns', async () => {
   const header = ['Name und Klub', 'Wortmeldungsart', 'Protokoll', 'Video'].map((label) => ({
     label,

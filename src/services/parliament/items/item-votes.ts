@@ -3,12 +3,15 @@ import type { z } from '@cyanheads/mcp-ts-core';
 import { clubAlias } from '../reference-data.js';
 import type { ItemDetail, ItemStage, sourceVote } from './item-history-schema.js';
 import type { Chamber } from './item-identity.js';
+import { parseRollCallTally } from './roll-call.js';
 
 type Vote = ItemDetail['votes'][number];
 type StructuredVote = z.infer<typeof sourceVote>;
 
 const readingOrDecision =
   /(?:\b(?:in\s+)?(erster|zweiter|dritter|[123]\.)\s+Lesung\b)|(\b(?:angenommen|abgelehnt|beschlossen|kein Einspruch|keinen Einspruch|Einspruch zu erheben|Zustimmung erteilt)\b)/i;
+const standaloneVoteWording =
+  /^(mehrstimmig|wechselnde Mehrheiten|einstimmig|namentliche Abstimmung)(?:[ \t]+\(([^\r\n]*)\))?$/im;
 
 /** Hide parenthetical positions and separators without changing source offsets. */
 function topLevelText(text: string): string {
@@ -79,12 +82,8 @@ export function stageVotes(
       const start = position.index + position[0].indexOf(':') + 1;
       const names = topLevel.slice(start, position.index + position[0].length);
       const inFavor = position[1]?.toLocaleLowerCase('de-AT') === 'dafür';
-      return [...names.matchAll(/[^,;]+/g)].flatMap((name) => {
-        const offset = start + name.index;
-        const value = text
-          .slice(offset, offset + name[0].length)
-          .replace(/\s*\(\s*(?:Dafür|Dagegen)\s*:.*$/isu, '')
-          .trim();
+      return names.split(/[,;]/u).flatMap((name) => {
+        const value = name.trim();
         return value && value !== '-'
           ? [
               {
@@ -96,15 +95,21 @@ export function stageVotes(
           : [];
       });
     });
-    const voteText = split ?? positions[0];
+    const voteMarker = split ?? positions[0];
+    const standalone = voteMarker ? null : standaloneVoteWording.exec(text);
+    const rollCall =
+      standalone?.[1]?.toLowerCase() === 'namentliche abstimmung' && standalone[2]
+        ? parseRollCallTally(standalone[2])
+        : undefined;
     votes.push({
       phase,
       chamber,
       reading,
       decision: reading === null ? (text.split('\n').at(0) ?? null) : null,
       outcome,
-      text: voteText ? text.slice(voteText.index) : null,
+      text: voteMarker ? text.slice(voteMarker.index) : (standalone?.[0] ?? null),
       clubs,
+      ...(rollCall ? { roll_call: rollCall } : {}),
     });
   }
   const result = structured?.result;

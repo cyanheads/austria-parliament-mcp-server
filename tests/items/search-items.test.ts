@@ -325,6 +325,82 @@ it('sends exact index dimensions and projects the bill vote, status, and license
     expect(contentText(result)).toContain(value);
 });
 
+it('uses the canonical subtype in the request, result and filter echo', async () => {
+  const request = stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(JSON.parse(String(init?.body))).toMatchObject({ DOKTYP: ['RV'] });
+    return index([bill(203, 900)]);
+  });
+  for (const subtype of ['RV', 'rV']) {
+    const result = await runToolContract(searchItems, { subtype });
+    expect(result.structuredContent).toMatchObject({
+      filters: { subtype: 'RV' },
+      items: [{ id: 'XXVIII/I/203', subtype: 'RV' }],
+    });
+    expect(contentText(result)).toContain('subtype: RV');
+    expect(contentText(result)).toContain('XXVIII/I/203');
+  }
+  for (const input of [{ subtype: 'made-up' }, { subtype: 'rv', chamber: 'BR' }] as const) {
+    const result = await runToolContract(searchItems, input);
+    expect(result.structuredContent).toMatchObject({
+      error: { data: { reason: 'invalid_filter' } },
+    });
+    expect(contentText(result)).toContain('Use atparl_list_reference to find valid filters');
+  }
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('ignores an index vote comment without a roll-call label', async () => {
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    return Response.json(
+      filterEnvelope([...fields, 'VOTE_COMMENT'], [[...bill(136, 900), 'Unrelated comment']]),
+    );
+  });
+  const result = await runToolContract(searchItems, { type: 'government_bill', number: 136 });
+  expect(result.structuredContent).toMatchObject({
+    items: [{ third_reading_vote: { in_favor: ['ÖVP'], against: ['FPÖ'], text: 'Dafür: ÖVP' } }],
+  });
+  expect(contentText(result)).toContain('Dafür: ÖVP');
+  expect(contentText(result)).not.toContain('Unrelated comment');
+  expect(contentText(result)).not.toContain('roll_call');
+});
+
+it.each([
+  [
+    'abgegebene Stimmen: 176; davon Ja-Stimmen: 105, Nein-Stimmen: 71',
+    { cast: 176, yes: 105, no: 71 },
+  ],
+  ['abgegebene Stimmen: 176; Ja-Stimmen: 105', undefined],
+  [null, undefined],
+] as const)('preserves the roll-call label and index comment %s', async (comment, tally) => {
+  const voteText = comment ? `Namentliche Abstimmung (${comment})` : 'Namentliche Abstimmung';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    return Response.json(
+      filterEnvelope(
+        [...fields, 'VOTE_COMMENT'],
+        [[...bill(136, 900).slice(0, -3), null, null, 'Namentliche Abstimmung', comment]],
+      ),
+    );
+  });
+  const result = await runToolContract(searchItems, { type: 'government_bill', number: 136 });
+  const page = searchItems.output.parse(result.structuredContent);
+  expect(page.items[0]?.third_reading_vote).toEqual({
+    in_favor: [],
+    against: [],
+    text: voteText,
+    ...(tally ? { roll_call: tally } : {}),
+  });
+  expect(contentText(result)).toContain(voteText);
+  if (tally) {
+    for (const field of ['cast: 176', 'yes: 105', 'no: 71'])
+      expect(contentText(result)).toContain(field);
+  } else {
+    expect(contentText(result)).not.toContain('roll_call');
+  }
+});
+
 it('accepts a historical club tag and drops only blank club values', async () => {
   stubParliament((url, init) => {
     if (url.pathname === '/robots.txt') return robots();

@@ -131,9 +131,19 @@ it('projects licensed person fields and orders speeches by recorded position acr
   expect(JSON.stringify(second)).not.toMatch(/Musterprojekt Glockenblume|Second synthetic subject/);
   const tail = await runToolContract(getMember, { ...input, page: 3, limit: 101 });
   expect(tail.structuredContent).toMatchObject({
-    speeches: { count: 4, items: [], limit: 100, next_page: null },
+    speeches: {
+      count: 4,
+      items: [],
+      limit: 100,
+      next_page: null,
+      notices: [
+        'The requested limit was clamped to 100.',
+        'This page is beyond the end of the matching items.',
+      ],
+    },
   });
   expect(contentText(tail)).toContain('clamped to 100');
+  expect(contentText(tail)).toContain('This page is beyond the end of the matching items.');
   expect(request).toHaveBeenCalledTimes(3);
 });
 

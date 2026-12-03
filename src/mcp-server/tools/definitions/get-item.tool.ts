@@ -15,13 +15,13 @@ export const getItem = tool('atparl_get_item', {
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({
     id: blankAsUnset(z.string().trim().min(1)).describe(
-      'Item ID from atparl_search_items, such as XXVIII/I/203. Supply exactly one of id, url or citation.',
+      'Item ID from atparl_search_items, such as XXVIII/I/203. Recognized families accept case variants. Supply exactly one of id, url or citation.',
     ),
     url: blankAsUnset(z.string().trim().min(1)).describe(
       'Official item URL from atparl_search_items or a /gegenstand/ path.',
     ),
     citation: blankAsUnset(z.string().trim().min(1)).describe(
-      'Official citation such as 203 d.B., 438/A(E)-BR/2026, III-100 d.B. or III-928-BR/2026 d.B.',
+      'Official citation such as 203 d.B., 438/A(E)-BR/2026, III-100 d.B. or III-928-BR/2026 d.B. Citation codes are case-insensitive.',
     ),
     period: blankAsUnset(
       z.union([

@@ -1,6 +1,6 @@
 /** Item families, canonical routes and citation resolution. */
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
-import { absoluteUrl } from '../common.js';
+import { absoluteUrl, uppercaseIdentifier } from '../common.js';
 import { itemTypes, periodCode } from '../reference-data.js';
 import { restrictedFamily } from '../restricted-record.js';
 import type { Delistings } from '../source.js';
@@ -110,7 +110,14 @@ export function resolveItem(selector: ItemSelector): ResolvedItem {
   )
     invalidIdentifier();
   if (citation) {
-    const value = primaryCitation(citation.trim().replace(/\s+/g, ' '));
+    const value = primaryCitation(
+      uppercaseIdentifier(citation.trim().replace(/\s+/g, ' '))
+        .replace(/\bD\.B\b/g, 'd.B')
+        .replace(/\bUND ZU\b/g, 'und Zu')
+        .replace(/\bZU\b/g, 'Zu')
+        .replace(/\bERSETZT\b/g, 'Ersetzt')
+        .replace(/\bU\.(?= \d)/g, 'u.'),
+    );
     const report = reportCitation.exec(value)?.groups;
     if (report) {
       const br = report.year !== undefined;
@@ -164,8 +171,9 @@ export function resolveItem(selector: ItemSelector): ResolvedItem {
       period: br ? null : gp,
     };
   }
-  const path = itemPath(id ? `/gegenstand/${id}` : (url ?? ''));
-  if (!path || (id && path !== `/gegenstand/${id}`)) invalidIdentifier();
+  const idPath = id ? `/gegenstand/${uppercaseIdentifier(id)}` : undefined;
+  const path = itemPath(idPath ?? url ?? '');
+  if (!path || (idPath && path !== idPath)) invalidIdentifier();
   const [, , gp, ityp] = path.split('/');
   if (!gp || !ityp) invalidIdentifier();
   if (gp !== 'BR' && periodCode(gp) !== gp) invalidIdentifier();
@@ -176,17 +184,19 @@ export function resolveItem(selector: ItemSelector): ResolvedItem {
   const restricted = restrictedFamily(ityp);
   if ((!matching && groups.length) || restricted === 'statement') invalidIdentifier();
   if (ityp === 'ME' && gp === 'BR') invalidIdentifier();
+  const mode =
+    ityp === 'ME'
+      ? 'reference'
+      : restricted === 'answer'
+        ? 'excluded'
+        : matching
+          ? 'history'
+          : 'unsupported';
+  if (mode === 'unsupported' && id && path !== `/gegenstand/${id}`) invalidIdentifier();
   return {
     path,
     citation: null,
-    mode:
-      ityp === 'ME'
-        ? 'reference'
-        : restricted === 'answer'
-          ? 'excluded'
-          : matching
-            ? 'history'
-            : 'unsupported',
+    mode,
     period: gp === 'BR' ? null : gp,
   };
 }

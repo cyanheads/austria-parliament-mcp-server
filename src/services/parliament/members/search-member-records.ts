@@ -2,7 +2,14 @@
 import { z } from '@cyanheads/mcp-ts-core';
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../blank-as-unset.js';
-import { fold, isoDate, textOf, upstreamContract, viennaTimestamp } from '../common.js';
+import {
+  beyondEndNotice,
+  fold,
+  isoDate,
+  textOf,
+  upstreamContract,
+  viennaTimestamp,
+} from '../common.js';
 import { ORIGIN } from '../parliament-origin.js';
 import {
   CURRENT_PERIOD,
@@ -48,8 +55,14 @@ export const memberFilters = {
       z.number().int().positive().describe('Nationalrat period number'),
     ]),
   ).describe(
-    'Nationalrat period as a Roman numeral or number, PN or KN for historical assemblies, or BR1, BR2 or an exact era label for Bundesrat. Use all with name_contains for NR or BR without affiliation filters. Omit for the default period or era.',
+    'Nationalrat period as a Roman numeral or number, PN or KN for historical assemblies, or BR1, BR2 or an exact Bundesrat era label. Use all with name_contains for NR or BR without affiliation or sitting_on. Omit to infer the scope from sitting_on or use the chamber default.',
   ),
+  sitting_on: z.iso
+    .date()
+    .optional()
+    .describe(
+      'Austrian calendar date, YYYY-MM-DD. Include mandates covering the date. Omit period to infer a unique period or era from the date.',
+    ),
   club: blankAsUnset(z.string().trim().min(1)).describe(
     'Exact member club name from atparl_list_reference with topic clubs, or a verified short name or unambiguous letter for the selected chamber and period.',
   ),
@@ -101,14 +114,37 @@ const rawMember = z.object({
 });
 
 type Period = (typeof periods)[number];
+type Scope = { era: Period; concurrent?: Period };
 const brEras = periods.filter((period) => period.member_chamber === 'BR');
 const brCode = (period: Period) => (period.end_date ? 'BR1' : 'BR2');
+const scopeCode = (period: Period) => period.code ?? brCode(period);
 
 function invalid(message: string) {
   return validationError(message, { reason: 'invalid_filter' });
 }
 
-function scopeFor({ chamber, period }: SearchInput): { era: Period; concurrent?: Period } {
+function containsDate(date: string, start: string | null, end: string | null): boolean {
+  return start !== null && start <= date && (end === null || date <= end);
+}
+
+function scopeFor({ chamber, period, sitting_on }: SearchInput): Scope {
+  if (sitting_on !== undefined && period === undefined) {
+    const covering = periods.filter(
+      (entry) =>
+        entry.member_chamber === chamber &&
+        containsDate(sitting_on, entry.start_date, entry.end_date),
+    );
+    const [era] = covering;
+    if (!era) throw invalid(`No ${chamber} period covers ${sitting_on}.`);
+    if (covering.length > 1) {
+      const candidates = covering.map(scopeCode);
+      throw validationError(
+        `${sitting_on} falls in multiple ${chamber} periods. Supply one of: ${candidates.join(', ')}.`,
+        { reason: 'invalid_filter', candidates },
+      );
+    }
+    return { era };
+  }
   if (chamber === 'BR') {
     const requestedCode = typeof period === 'string' ? period.toUpperCase() : period;
     const era = brEras.find(
@@ -186,10 +222,12 @@ const germanNames = new Intl.Collator('de-AT');
 
 /** Search the scoped roster and apply all chamber, period and affiliation constraints to each mandate. */
 export async function searchMemberRecords(input: SearchInput, signal: AbortSignal) {
-  const { chamber, gender, presidents_only, name_contains, page } = input;
+  const { chamber, gender, presidents_only, name_contains, page, sitting_on } = input;
   const allPeriods = typeof input.period === 'string' && input.period.toLowerCase() === 'all';
   const needle = name_contains && fold(name_contains);
   if (allPeriods) {
+    if (sitting_on !== undefined)
+      throw invalid('Supply a concrete period or omit period when using sitting_on.');
     if (chamber !== 'NR' && chamber !== 'BR')
       throw invalid('An all-period name search is only available for NR and BR.');
     if (!needle) throw invalid('Supply a nonblank name_contains for an all-period search.');
@@ -197,13 +235,16 @@ export async function searchMemberRecords(input: SearchInput, signal: AbortSigna
       throw invalid('Supply a concrete period when filtering by affiliation.');
   }
   const scope = allPeriods ? null : scopeFor(input);
-  const period =
-    scope === null
-      ? 'all'
-      : (scope.concurrent?.code ??
-        (scope.era.member_chamber === 'BR'
-          ? brCode(scope.era)
-          : (scope.era.code ?? scope.era.member_label)));
+  const period = scope ? scopeCode(scope.concurrent ?? scope.era) : 'all';
+  if (
+    sitting_on !== undefined &&
+    scope &&
+    (!containsDate(sitting_on, scope.era.start_date, scope.era.end_date) ||
+      (scope.concurrent &&
+        !containsDate(sitting_on, scope.concurrent.start_date, scope.concurrent.end_date)))
+  ) {
+    throw invalid(`Period ${period} for ${chamber} does not cover ${sitting_on}.`);
+  }
   const limit = Math.min(input.limit, 100);
   const dimensions: Record<string, string[]> = {
     [`${prefix}gremium_name`]: [chamberNames[chamber]],
@@ -244,6 +285,7 @@ export async function searchMemberRecords(input: SearchInput, signal: AbortSigna
         mandate.chamber === chamber &&
         (allPeriods || mandate.period === mandatePeriod) &&
         affiliations.every(({ field, value }) => mandate[field] === value) &&
+        (sitting_on === undefined || containsDate(sitting_on, mandate.from, mandate.to)) &&
         (!concurrent ||
           (mandate.from !== null &&
             (mandate.to === null || mandate.to >= concurrent.start_date) &&
@@ -274,6 +316,7 @@ export async function searchMemberRecords(input: SearchInput, signal: AbortSigna
     const where = allPeriods ? 'across all periods' : `in ${period}`;
     notices.push(`No members matched ${chamber} ${where} with the requested filters.`);
   }
+  if (count && !candidates.length) notices.push(beyondEndNotice);
   return {
     items,
     count,

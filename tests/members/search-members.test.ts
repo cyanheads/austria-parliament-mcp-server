@@ -65,6 +65,7 @@ it('matches former names and same-mandate affiliations before sorting, deduplica
     withheld_reason: 'delisted',
   });
   expect(contentText(first)).toContain('delisted');
+  expect(contentText(first)).not.toContain('beyond the end');
   expect(contentText(first)).not.toContain('Alma');
   const second = await runToolContract(searchMembers, { ...input, page: 2 });
   expect(second.structuredContent).toMatchObject({
@@ -92,8 +93,10 @@ it('matches former names and same-mandate affiliations before sorting, deduplica
     count: 3,
     next_page: null,
     has_more: false,
+    notices: ['This page is beyond the end of the matching items.'],
   });
   expect(contentText(tail)).toContain('[]');
+  expect(contentText(tail)).toContain('This page is beyond the end of the matching items.');
   const zero = await runToolContract(searchMembers, {
     ...input,
     name_contains: 'Nobody',
@@ -111,6 +114,191 @@ it('matches former names and same-mandate affiliations before sorting, deduplica
   expect(contentText(zero)).toContain('No members matched NR in XXVIII');
   expect(request).toHaveBeenCalledTimes(2);
 });
+
+it('selects one mandate on inclusive dates before paging and preserves the person’s history', async () => {
+  vi.resetModules();
+  const { searchMembers: isolated } = await import(
+    '@/mcp-server/tools/definitions/search-members.tool.js'
+  );
+  const era = 'ab 19.12.1945: Bundesrat';
+  const mandate = {
+    gremium_name: 'Bundesrat',
+    gp_code: 'BR',
+    gp_text_full_short: era,
+    mandat_von: '1.12.2025',
+    wahlkreis_bundesland: 'Tirol',
+  };
+  const wrongState = { ...mandate, wahlkreis_bundesland: 'Wien' };
+  const ended = { ...mandate, mandat_bis: '3.12.2025' };
+  const row = (name: string, pad: number, ...mandates: object[]) => [
+    name,
+    { pad_intern: pad, aktiv: true, mandate_detail: mandates },
+  ];
+  stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots('/person/9101');
+    expect(JSON.parse(String(init?.body))).toEqual({
+      'ATTR_JSON.mandate_detail.gremium_name': ['Bundesrat'],
+      'ATTR_JSON.mandate_detail.gp_text_full_short': [era],
+      'ATTR_JSON.mandate_detail.wahlkreis_bundesland': ['Tirol'],
+    });
+    return Response.json(
+      filterEnvelope(
+        ['PERSON_NAME', 'ATTR_JSON'],
+        [
+          row('Alma', 9101, ended),
+          row('Alma', 9101, ended),
+          row('Berta', 9102, ended, wrongState),
+          row('Carla', 9103, { ...mandate, mandat_von: '3.12.2025' }),
+          row('Daria', 9104, { ...ended, mandat_bis: '2.12.2025' }, wrongState),
+          row('Eva', 9105, { ...mandate, mandat_von: null }),
+          row('Frida', 9106, { ...mandate, mandat_von: '4.12.2025' }),
+        ],
+      ),
+    );
+  });
+  const input = { chamber: 'BR', bundesland: 'Tirol', sitting_on: '2025-12-03', limit: 1 } as const;
+  const first = await runToolContract(isolated, input);
+  expect(first.structuredContent).toMatchObject({
+    count: 3,
+    items: [],
+    withheld: 1,
+    next_page: 2,
+    notices: [],
+    filters: { period: 'BR2', sitting_on: '2025-12-03' },
+  });
+  expect(contentText(first)).toContain('2025-12-03');
+  const second = await runToolContract(isolated, { ...input, page: 2 });
+  expect(second.structuredContent).toMatchObject({
+    next_page: 3,
+    items: [
+      {
+        pad: '9102',
+        mandates: [
+          { bundesland: 'Tirol', to: '2025-12-03' },
+          { bundesland: 'Wien', to: null },
+        ],
+      },
+    ],
+  });
+  expect(contentText(second)).toContain('Wien');
+  const third = await runToolContract(isolated, { ...input, page: 3 });
+  expect(third.structuredContent).toMatchObject({
+    next_page: null,
+    items: [{ pad: '9103', mandates: [{ from: '2025-12-03', to: null }] }],
+  });
+  expect(contentText(third)).toContain('Carla');
+});
+
+it.each([
+  ['NR', '2024-10-23', 'XXVII', '23.10.2019 - 23.10.2024: XXVII. GP'],
+  ['NR', '2024-10-24', 'XXVIII', 'ab 24.10.2024: XXVIII. Gesetzgebungsperiode'],
+  ['BR', '1934-05-02', 'BR1', '01.12.1920 - 02.05.1934: Bundesrat in der Ersten Republik'],
+  ['PN', '1918-10-21', 'PN', '21.10.1918 - 16.02.1919: Provisorische Nationalversammlung'],
+] as const)(
+  'infers %s scope on %s even when the selected roster is empty',
+  async (chamber, day, period, label) => {
+    vi.resetModules();
+    const { searchMembers: isolated } = await import(
+      '@/mcp-server/tools/definitions/search-members.tool.js'
+    );
+    stubParliament((url, init) => {
+      if (url.pathname === '/robots.txt') return robots();
+      expect(JSON.parse(String(init?.body))['ATTR_JSON.mandate_detail.gp_text_full_short']).toEqual(
+        [label],
+      );
+      return Response.json(filterEnvelope(['PERSON_NAME', 'ATTR_JSON'], []));
+    });
+    const result = await runToolContract(isolated, {
+      chamber,
+      sitting_on: day,
+      limit: 101,
+      page: 2,
+    });
+    expect(result.structuredContent).toMatchObject({
+      count: 0,
+      items: [],
+      limit: 100,
+      next_page: null,
+      filters: { period, sitting_on: day },
+    });
+    expect(contentText(result)).toContain('clamped to 100');
+    expect(contentText(result)).not.toContain('beyond the end');
+  },
+);
+
+it('accepts a concrete period on a shared boundary and reports the available choices otherwise', async () => {
+  vi.resetModules();
+  const { searchMembers: isolated } = await import(
+    '@/mcp-server/tools/definitions/search-members.tool.js'
+  );
+  const label = '04.11.1971 - 04.11.1975: XIII. GP';
+  const request = stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      'ATTR_JSON.mandate_detail.gp_text_full_short': [label],
+    });
+    return Response.json(
+      filterEnvelope(
+        ['PERSON_NAME', 'ATTR_JSON'],
+        [
+          [
+            'Alma',
+            {
+              pad_intern: 9151,
+              mandate_detail: [
+                {
+                  gremium_name: 'Nationalrat',
+                  gp_code: 'XIII',
+                  gp_text_full_short: label,
+                  mandat_von: '04.11.1971',
+                  mandat_bis: '04.11.1975',
+                },
+              ],
+            },
+          ],
+        ],
+      ),
+    );
+  });
+  const date = { sitting_on: '1975-11-04' };
+  const ambiguous = await runToolContract(isolated, date);
+  expect(ambiguous.structuredContent).toMatchObject({
+    error: { data: { reason: 'invalid_filter', candidates: ['XIV', 'XIII'] } },
+  });
+  expect(contentText(ambiguous)).toContain('Supply one of: XIV, XIII.');
+  expect(request).not.toHaveBeenCalled();
+  const selected = await runToolContract(isolated, { ...date, period: 'XIII' });
+  expect(selected.structuredContent).toMatchObject({
+    count: 1,
+    filters: { ...date, period: 'XIII' },
+    items: [{ pad: '9151' }],
+  });
+  expect(contentText(selected)).toContain('9151');
+});
+
+it.each([
+  [{ sitting_on: '1975-11-04' }, 'invalid_filter', 'XIV'],
+  [{ chamber: 'BR', sitting_on: '1934-05-03' }, 'invalid_filter', 'No BR'],
+  [{ chamber: 'BR', period: 'XXVIII', sitting_on: '2024-10-23' }, 'invalid_filter', 'XXVIII'],
+  [
+    { period: 'all', name_contains: 'Alma', sitting_on: '2025-12-03' },
+    'invalid_filter',
+    'concrete period',
+  ],
+  [{ sitting_on: '2025-02-29' }, 'invalid_arguments', 'sitting_on'],
+  [{ sitting_on: ' 2025-03-01' }, 'invalid_arguments', 'sitting_on'],
+] as const)(
+  'reports an actionable reason for an invalid date search %j',
+  async (input, reason, hint) => {
+    const request = stubParliament(() => {
+      throw new Error('Invalid date scope should never contact Parliament');
+    });
+    const result = await runToolContract(searchMembers, input);
+    expect(result.structuredContent).toMatchObject({ error: { data: { reason } } });
+    expect(contentText(result)).toContain(hint);
+    expect(request).not.toHaveBeenCalled();
+  },
+);
 
 it('intersects Bundesrat mandate dates with the concurrent Nationalrat period', async () => {
   const era = 'ab 19.12.1945: Bundesrat';
@@ -247,17 +435,19 @@ it.each([
 
 it('reports every ambiguous register candidate and rejects an alias missing from the scope', async () => {
   const request = stubParliament(() => robots());
-  const ambiguous = await runToolContract(searchMembers, { period: 'XXII', club: 'F' });
-  expect(ambiguous.structuredContent).toMatchObject({
-    error: {
-      code: JsonRpcErrorCode.ValidationError,
-      data: {
-        reason: 'invalid_filter',
-        candidates: ['Freiheitlicher Parlamentsklub', 'Freiheitlicher Parlamentsklub - BZÖ'],
+  for (const date of [{}, { sitting_on: '2003-01-01' }]) {
+    const ambiguous = await runToolContract(searchMembers, { period: 'XXII', club: 'F', ...date });
+    expect(ambiguous.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.ValidationError,
+        data: {
+          reason: 'invalid_filter',
+          candidates: ['Freiheitlicher Parlamentsklub', 'Freiheitlicher Parlamentsklub - BZÖ'],
+        },
       },
-    },
-  });
-  expect(contentText(ambiguous)).toContain('Freiheitlicher Parlamentsklub - BZÖ');
+    });
+    expect(contentText(ambiguous)).toContain('Freiheitlicher Parlamentsklub - BZÖ');
+  }
   const shared = await runToolContract(searchMembers, {
     chamber: 'BR',
     period: 'XXVIII',
