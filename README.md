@@ -59,8 +59,9 @@ Parliamentary records of Austria's Nationalrat (`NR`) and Bundesrat (`BR`) from 
 
 ### `atparl_get_item` <sub>tool</sub>
 
-- Supply exactly one of `id`, `url`, or `citation`. Nationalrat citations such as `203 d.B.` and `III-100 d.B.` need a `period`. Bundesrat citations such as `438/A(E)-BR/2026`, `11711/BR d.B.`, and `III-928-BR/2026 d.B.` resolve without one.
-- `fields` selects history sections while retaining identity and attribution. Stages show `speaker_count` where a speech list is available. Set `include_speeches: true` for the full ordered turns and links when returning stages. Split votes preserve the source description and may have no single club-position list.
+- Supply exactly one of `id`, `url`, or `citation`. Nationalrat citations such as `203 d.B.` and `III-100 d.B.` need a `period`. Bundesrat citations such as `438/A(E)-BR/2026`, `11711/BR d.B.`, and `III-928-BR/2026 d.B.` resolve without one. Recognized item IDs, citation tokens, and search subtype codes accept case variants. Use canonical IDs or official links for families outside search coverage.
+- `fields` selects history sections while retaining identity and attribution. Stages show `speaker_count` where a speech list is available. Set `include_speeches: true` for the full ordered turns and links when returning stages.
+- Read `votes[].text` for split votes, qualified club positions, and unanimous decisions. When Parliament publishes a complete roll-call tally, `roll_call` gives the ballots cast, yes votes, and no votes. The third-reading vote in item search also carries the published tally.
 - Reports return factual metadata and published procedural references under Parliament's website terms. Report narratives and attachments are excluded.
 - Unavailable histories return `found: false` with `not_found`, `delisted`, or `reference_only` (e.g. review draft `28/ME`). An official link or ID outside item coverage returns `unsupported_family` with its family code and canonical URL. Written answers fail as `not_licensed`.
 - Written questions return roles, stages, the deadline, and the answer's citation, date, and link; question and answer titles and texts are withheld
@@ -85,7 +86,7 @@ Parliamentary records of Austria's Nationalrat (`NR`) and Bundesrat (`BR`) from 
 ### `atparl_get_document` <sub>tool</sub>
 
 - An official `/dokument/` URL or path from another result can point to an HTML plenary protocol with a Randnummer (RN) anchor such as `#130`. Written questions, answers, statements, and committee agenda documents fail as `not_licensed`.
-- A body over 40,000 UTF-8 bytes returns an `outline`; read a part with its `section` ID or an RN anchor, then follow `next_section`
+- A body over 40,000 UTF-8 bytes returns an `outline`. Read a part with its `section` ID or an RN anchor, then follow `next_section`. Legislative comparison tables keep the existing and proposed wording side by side in one section.
 - An eligible PDF returns its URL with `found: true` and `reason: "format_unavailable"` (no PDF text extraction or OCR); a missing or delisted document returns `found: false`
 
 ---
@@ -94,6 +95,7 @@ Parliamentary records of Austria's Nationalrat (`NR`) and Bundesrat (`BR`) from 
 
 - Filters: `chamber` (`NR` by default, `BR`, or the historical `PN` and `KN`), `period` or Bundesrat era, `club`, `electoral_party`, `bundesland`, `constituency`, `gender`, `presidents_only`, and `name_contains` (current or former names); up to 100 per page
 - Use exact affiliation values from `atparl_list_reference` topic `clubs`. `club` also accepts verified short names or letters for the selected chamber and period. For an ambiguous alias, choose an exact register name from the error. Each match carries its `pad`, former names, and recorded mandates
+- To find who held a mandate on a date, pass `sitting_on`, for example `{"chamber":"BR","bundesland":"Tirol","sitting_on":"2026-12-03"}`. Dates include the first and last day of the mandate. The date selects the period or era. Supply `period` if two periods cover that date.
 - Use `period: "all"` with a nonblank `name_contains` to search all Nationalrat periods or both Bundesrat eras. Club, electoral party, state, and constituency filters require a concrete period. The first uncached search can take longer while it loads the selected chamber's roster.
 
 ---

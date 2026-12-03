@@ -4,7 +4,7 @@ description: Use atparl_* to trace Austrian bills to promulgation, verify club v
 license: Apache-2.0
 metadata:
   author: "cyanheads"
-  version: "1.1"
+  version: "1.2"
 ---
 
 ## Scope
@@ -20,7 +20,7 @@ Use Austrian Parliament records to establish what was introduced, debated, voted
 ## Gates
 
 - Before reporting an item or sitting absent, check the effective period and date filters, any coverage notice, and candidate pagination. Follow `next_page` even if the visible page is empty and the response reports withheld records.
-- For votes, use the item's history and verify both chamber and reading or decision before attributing a club position. Read split-vote descriptions before assigning positions. Leave unattributed positions and missing seat counts unknown.
+- For votes, use the item's history and verify both chamber and reading or decision before attributing a club position. Read split-vote descriptions before assigning positions. A roll-call tally counts individual ballots. Attribute positions to a club only when Parliament names that club. Leave unattributed positions and missing seat counts unknown.
 - For a written question, use the history's named procedural roles to identify the asker and addressee. Require an explicit answer reference in that history before reporting an answer as recorded. A closed status alone establishes neither an answer nor its publication date.
 - For an `unsupported_family` item, use the canonical URL in the result as a reference. For committee agendas outside the document reader's scope, use the link from `atparl_list_reference`.
 
@@ -28,6 +28,6 @@ Use Austrian Parliament records to establish what was introduced, debated, voted
 
 - **From a bill to a law.** Read the matching item with `atparl_get_item` and follow related items by their published relationship. Use the gazette citation, RIS URL, and RIS document number from the history to locate the promulgated text. Use the parliamentary citation when citing the bill or its proceedings.
 - **From a debate to a quotation.** Open the sitting and select the debate by the outline's debate-and-part ID, or request full speaker turns in the item history when starting from a stage. A joint TOP (*Tagesordnungspunkt*) range groups discussion of several agenda items, so the sitting's speaker list describes the whole debate. Read the speaker's protocol link when present. Otherwise, open the complete HTML protocol with `atparl_get_document` and inspect its outline when returned. Use a returned RN (*Randnummer*) anchor or section to pinpoint the passage. A PDF-only result identifies a published protocol and supplies a source link for separate inspection.
-- **Historical members.** When the period is unknown, run an all-period name search in the Nationalrat or Bundesrat and use the returned mandates to identify the relevant period. For affiliation filters, use a concrete period and resolve labels with `atparl_list_reference`. Check dates and affiliation on the same mandate. A Bundesrat search scoped to a Nationalrat period selects overlapping mandates, and the returned mandates can retain the Bundesrat era label.
+- **Historical members.** To establish who held a seat on a date, use `sitting_on` with the chamber and any affiliation filters. Parliament’s `active` flag can remain true after a member leaves the chamber. If two periods share a boundary date, supply the period relevant to the question. To trace a person across periods, use an all-period name search and check dates and affiliation on the same returned mandate. Resolve affiliation labels with `atparl_list_reference`. A Bundesrat search scoped to a Nationalrat period selects overlapping mandates, and the returned mandates can retain the Bundesrat era label.
 - **Find search vocabulary.** Start with a known item or a narrow title search, then copy exact German keywords or EuroVoc terms from a matching result. For club filters, use the item vocabulary for the selected chamber and period. Check coverage before inferring anything about a missing item tag. For written questions, start with a citation or procedural filters such as date or person. A mixed title search omits written questions.
 - **Trace a report.** Select the report family in `atparl_search_items`, or follow the report citation or canonical ID from a committee report's item history. Cite the factual metadata under its stated source terms and use the official record for the full report and its attachments.
