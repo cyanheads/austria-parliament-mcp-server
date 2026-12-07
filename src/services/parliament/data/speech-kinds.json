@@ -2,7 +2,7 @@
   "entries": [
     {
       "code": "bg",
-      "label": null
+      "label": "Begründung eines Dringlichen Antrages, einer Dringlichen Anfrage oder einer kurzen Debatte in einer Plenarsitzung"
     },
     {
       "code": "c",
@@ -14,28 +14,29 @@
     },
     {
       "code": "rb",
-      "label": null
+      "label": "Wortmeldung eines Regierungsmitglieds"
     },
     {
       "code": "sr",
-      "label": null
+      "label": "Stellungnahme eines Regierungsmitglieds in einer Aktuellen Stunde, Aktuellen Europastunde oder bei einer Dringlichen Anfrage bzw. einem Dringlichen Antrag"
     },
     {
       "code": "tb",
-      "label": null
+      "label": "Tatsächliche Berichtigung in einer Plenarsitzung"
     },
     {
       "code": "un",
-      "label": null
+      "label": "Wortmeldung einer Unterzeichnerin bzw. eines Unterzeichners einer Aktuellen Stunde bzw. einer Aktuellen Europastunde"
     },
     {
       "code": "wm",
-      "label": null
+      "label": "Wortmeldung in einer Plenarsitzung"
     }
   ],
   "sources": [
     "https://www.parlament.gv.at/gegenstand/XXVIII/NRSITZ/44?json=TRUE",
     "https://www.parlament.gv.at/gegenstand/BR/BRSITZ/982?json=TRUE",
-    "https://www.parlament.gv.at/gegenstand/XXVIII/I/203?json=TRUE"
+    "https://www.parlament.gv.at/gegenstand/XXVIII/I/203?json=TRUE",
+    "https://www.parlament.gv.at/dokument/XXVIII/NRSITZ/35/fnameorig_1761395.html"
   ]
 }

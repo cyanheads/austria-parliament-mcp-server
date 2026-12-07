@@ -28,8 +28,8 @@ function record(id: string) {
   };
 }
 
-function speaker(order: number, name: string, pad: number) {
-  return [order, null, name, pad, null, 'p', '09:03:14', '02:34', 5];
+function speaker(order: number, name: string, pad: number, kind = 'p') {
+  return [order, null, name, pad, null, kind, '09:03:14', '02:34', 5];
 }
 
 function debate(id: number, part: number, top: string, speeches: unknown[][]) {
@@ -591,4 +591,318 @@ it('outlines agenda parts and separates absent speaker data from a published zer
   });
   expect(selectedOutline.structuredContent).not.toHaveProperty('agenda.0.speakers');
   expect(contentText(selectedOutline)).not.toContain('Eva Böhm');
+});
+
+it('skips named NR and BR presiding-officer turns while keeping external offices and floor speeches aligned', async () => {
+  const nrId = 'XXVII/NRSITZ/249';
+  const nrVideo = `/aktuelles/mediathek/${nrId}`;
+  const brId = 'BR/BRSITZ/959';
+  const brVideo = `/aktuelles/mediathek/${brId}`;
+  const turnFor = (id: string) => (texta: string, filename: string, query: string) => ({
+    texta,
+    video: `/aktuelles/mediathek/${id}${query}`,
+    protocol: {
+      data: {
+        links: [{ documents: [{ type: 'HTML', link: `/dokument/${id}/${filename}` }] }],
+      },
+    },
+  });
+  const nrTurn = turnFor(nrId);
+  const brTurn = turnFor(brId);
+
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    if (url.pathname === `/gegenstand/${nrId}`) {
+      return Response.json({
+        content: [
+          {
+            title: '249. Sitzung des Nationalrats vom 31. Jänner 2024',
+            zitation: '249/NRSITZ',
+            inr: 249,
+            ityp: 'NRSITZ',
+            gp_code: 'XXVII',
+            nr_gp_code: 'XXVII',
+            einlangen: '2024-01-31T00:00:00',
+          },
+          {
+            past_debates: [
+              {
+                id: 7,
+                part: 1,
+                type: 'ND',
+                top: 'TOP 7-8',
+                starttime: '2024-01-31T16:27:00',
+                speeches: [
+                  [1, 'fertig', 'Mag. Harald Stefan (F)', 51571, 0, 'c', '16:28', '4:10', 4, '*'],
+                  [2, 'fertig', 'Mag. Wolfgang Gerstl (V)', 67199, 0, 'p', '16:33', '7:08', 5, '*'],
+                ],
+              },
+              {
+                id: 10,
+                part: 1,
+                type: 'ND',
+                top: 'TOP 10',
+                starttime: '2024-01-31T19:20:00',
+                speeches: [
+                  [1, 'fertig', 'Lukas Brandweiner (V)', 5438, 0, 'p', '19:20', '5:18', 5, '*'],
+                  [2, 'fertig', 'PRRH Dr. Margit Kraker (A)', 88771, 0, 'rb', '20:00', '14:25', 0],
+                ],
+              },
+            ],
+          },
+          {
+            progress: [
+              {
+                text: 'TOP 7-8 Informationsrecht statt Amtsgeheimnis',
+                video: `${nrVideo}?DEBATTE=7`,
+                speeches: [
+                  nrTurn(
+                    'Wolfgang Sobotka, Präsident des Nationalrates',
+                    'A_-_16_27_35_00315521.html',
+                    '?DEBATTE=7',
+                  ),
+                  nrTurn(
+                    'Harald Stefan (FPÖ)',
+                    'A_-_16_28_50_00315527.html',
+                    '?DEBATTE=7&TS=1706718536',
+                  ),
+                  nrTurn(
+                    'Peter Haubner, Zweiter Präsident des Nationalrates',
+                    'A_-_16_33_00_00315470.html',
+                    '?DEBATTE=7&TS=1706718780',
+                  ),
+                  nrTurn(
+                    'Wolfgang Gerstl (ÖVP)',
+                    'A_-_16_33_18_00315477.html',
+                    '?DEBATTE=7&TS=1706718802',
+                  ),
+                  nrTurn(
+                    'Doris Bures, Zweite Präsidentin des Nationalrates',
+                    'A_-_18_02_18_00315581.html',
+                    '?DEBATTE=7&TS=1706724148',
+                  ),
+                  nrTurn(
+                    'Doris Bures, Präsidentin des Nationalrates',
+                    'A_-_18_02_25_00315582.html',
+                    '?DEBATTE=7&TS=1706724155',
+                  ),
+                  nrTurn(
+                    'Anneliese Kitzmüller, Dritte Präsidentin des Nationalrates',
+                    'A_-_18_02_30_00315583.html',
+                    '?DEBATTE=7&TS=1706724160',
+                  ),
+                ],
+              },
+              {
+                text: 'TOP 10 Rechnungshofbericht',
+                video: `${nrVideo}?DEBATTE=10`,
+                speeches: [
+                  nrTurn(
+                    'Norbert Hofer, Präsident des Nationalrates',
+                    'A_-_19_20_03_00315647.html',
+                    '?DEBATTE=10',
+                  ),
+                  nrTurn(
+                    'Lukas Brandweiner (ÖVP)',
+                    'A_-_19_20_10_00315648.html',
+                    '?DEBATTE=10&TS=1706728810',
+                  ),
+                  nrTurn(
+                    'Margit Kraker, Präsidentin des Rechnungshofes',
+                    'A_-_20_00_23_00315682.html',
+                    '?DEBATTE=10&TS=1706731232',
+                  ),
+                  nrTurn(
+                    'Norbert Hofer, Dritter Präsident des Nationalrates',
+                    'A_-_20_33_15_00315728.html',
+                    '?DEBATTE=10&TS=1706733205',
+                  ),
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    }
+    expect(url.pathname).toBe(`/gegenstand/${brId}`);
+    return Response.json({
+      content: [
+        {
+          title: '959. Sitzung des Bundesrats vom 8. November 2023',
+          zitation: '959/BRSITZ/2023',
+          inr: 959,
+          ityp: 'BRSITZ',
+          gp_code: 'BR',
+          nr_gp_code: 'XXVII',
+          einlangen: '2023-11-08T00:00:00',
+        },
+        {
+          past_debates: [
+            {
+              id: 15,
+              part: 1,
+              type: 'ND',
+              top: 'TOP 15',
+              starttime: '2023-11-08T17:23:00',
+              speeches: [
+                [1, 'fertig', 'Doris Hahn, MEd MA (S/N)', 3456, 0, 'p', '17:28', '9:56', 10, '*'],
+              ],
+            },
+          ],
+        },
+        {
+          progress: [
+            {
+              text: 'TOP 15 Bildung',
+              video: `${brVideo}?DEBATTE=15`,
+              speeches: [
+                brTurn(
+                  'Doris Hahn, Vizepräsidentin des Bundesrates',
+                  'A_-_17_23_19_00308121.html',
+                  '?DEBATTE=15',
+                ),
+                brTurn(
+                  'Michael Wanner, Vizepräsident des Bundesrates',
+                  'A_-_17_25_00_00308125.html',
+                  '?DEBATTE=15&TS=1699464300',
+                ),
+                brTurn(
+                  'Doris Hahn (SPÖ / Niederösterreich)',
+                  'A_-_17_28_20_00308135.html',
+                  '?DEBATTE=15&TS=1699464507',
+                ),
+                brTurn(
+                  'Günter Kovacs, Präsident des Bundesrates',
+                  'A_-_17_45_00_00308138.html',
+                  '?DEBATTE=15&TS=1699465500',
+                ),
+                brTurn(
+                  'Claudia Arpa, Präsidentin des Bundesrates',
+                  'A_-_17_50_57_00308139.html',
+                  '?DEBATTE=15&TS=1699465862',
+                ),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  const nr = await runToolContract(getSitting, {
+    chamber: 'NR',
+    period: 'XXVII',
+    number: 249,
+    include_speakers: true,
+  });
+  expect(nr.structuredContent).toMatchObject({
+    id: nrId,
+    notices: [],
+    agenda: [
+      {
+        id: '7:1',
+        speakers: [
+          {
+            name: 'Mag. Harald Stefan (F)',
+            protocol_url: `${origin}/dokument/${nrId}/A_-_16_28_50_00315527.html`,
+            video_url: `${origin}${nrVideo}?DEBATTE=7&TS=1706718536`,
+          },
+          {
+            name: 'Mag. Wolfgang Gerstl (V)',
+            protocol_url: `${origin}/dokument/${nrId}/A_-_16_33_18_00315477.html`,
+            video_url: `${origin}${nrVideo}?DEBATTE=7&TS=1706718802`,
+          },
+        ],
+      },
+      {
+        id: '10:1',
+        speakers: [
+          {
+            name: 'Lukas Brandweiner (V)',
+            protocol_url: `${origin}/dokument/${nrId}/A_-_19_20_10_00315648.html`,
+            video_url: `${origin}${nrVideo}?DEBATTE=10&TS=1706728810`,
+          },
+          {
+            name: 'PRRH Dr. Margit Kraker (A)',
+            kind: 'rb',
+            kind_label: 'Wortmeldung eines Regierungsmitglieds',
+            protocol_url: `${origin}/dokument/${nrId}/A_-_20_00_23_00315682.html`,
+            video_url: `${origin}${nrVideo}?DEBATTE=10&TS=1706731232`,
+          },
+        ],
+      },
+    ],
+  });
+  expect(contentText(nr)).toContain('A_-_20_00_23_00315682.html');
+  expect(contentText(nr)).toContain('Wortmeldung eines Regierungsmitglieds');
+  expect(contentText(nr)).not.toContain('could not be matched');
+
+  const br = await runToolContract(getSitting, {
+    chamber: 'BR',
+    number: 959,
+    agenda_item: '15:1',
+  });
+  expect(br.structuredContent).toMatchObject({
+    id: brId,
+    notices: [],
+    agenda: [
+      {
+        id: '15:1',
+        speakers: [
+          {
+            name: 'Doris Hahn, MEd MA (S/N)',
+            protocol_url: `${origin}/dokument/${brId}/A_-_17_28_20_00308135.html`,
+            video_url: `${origin}${brVideo}?DEBATTE=15&TS=1699464507`,
+          },
+        ],
+      },
+    ],
+  });
+  expect(contentText(br)).toContain('A_-_17_28_20_00308135.html');
+  expect(contentText(br)).not.toContain('A_-_17_23_19_00308121.html');
+});
+
+it('projects official speech kind labels on speaker turns and keeps unrecognized codes null', async () => {
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : Response.json({
+          content: [
+            record(modern),
+            {
+              past_debates: [
+                debate(1, 1, 'TOP 1', [
+                  speaker(1, 'Eva Böhm (X)', 501, 'p'),
+                  speaker(2, 'Ada Gruber (Y)', 502, 'c'),
+                  speaker(3, 'Egon Pichler (Z)', 503, 'wm'),
+                  speaker(4, 'Lia Maier (X)', 504, 'tb'),
+                  speaker(5, 'Tom Klein (Y)', 505, 'zz'),
+                ]),
+              ],
+            },
+            null,
+          ],
+        }),
+  );
+  const result = await runToolContract(getSitting, {
+    url: `/gegenstand/${modern}`,
+    agenda_item: '1:1',
+  });
+  expect(result.structuredContent).toMatchObject({
+    agenda: [
+      {
+        id: '1:1',
+        speakers: [
+          { kind: 'p', kind_label: 'Pro' },
+          { kind: 'c', kind_label: 'Contra' },
+          { kind: 'wm', kind_label: 'Wortmeldung in einer Plenarsitzung' },
+          { kind: 'tb', kind_label: 'Tatsächliche Berichtigung in einer Plenarsitzung' },
+          { kind: 'zz', kind_label: null },
+        ],
+      },
+    ],
+  });
+  expect(contentText(result)).toContain('Wortmeldung in einer Plenarsitzung');
+  expect(contentText(result)).toContain('Tatsächliche Berichtigung in einer Plenarsitzung');
+  expect(contentText(result)).toContain('kind_label: null');
 });

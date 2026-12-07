@@ -135,13 +135,32 @@ it('returns bundled source labels, selectors and unknown speech kinds without ne
   expect(contentText(clubs)).toContain('Wien');
   const speechKinds = await runToolContract(listReference, { topic: 'speech_kinds' });
   expect(speechKinds.structuredContent).toMatchObject({
-    entries: expect.arrayContaining([
+    entries: [
+      {
+        code: 'bg',
+        label:
+          'Begründung eines Dringlichen Antrages, einer Dringlichen Anfrage oder einer kurzen Debatte in einer Plenarsitzung',
+      },
+      { code: 'c', label: 'Contra' },
       { code: 'p', label: 'Pro' },
-      { code: 'wm', label: null },
-    ]),
+      { code: 'rb', label: 'Wortmeldung eines Regierungsmitglieds' },
+      {
+        code: 'sr',
+        label:
+          'Stellungnahme eines Regierungsmitglieds in einer Aktuellen Stunde, Aktuellen Europastunde oder bei einer Dringlichen Anfrage bzw. einem Dringlichen Antrag',
+      },
+      { code: 'tb', label: 'Tatsächliche Berichtigung in einer Plenarsitzung' },
+      {
+        code: 'un',
+        label:
+          'Wortmeldung einer Unterzeichnerin bzw. eines Unterzeichners einer Aktuellen Stunde bzw. einer Aktuellen Europastunde',
+      },
+      { code: 'wm', label: 'Wortmeldung in einer Plenarsitzung' },
+    ],
   });
-  expect(contentText(speechKinds)).toContain('wm');
-  expect(contentText(speechKinds)).toContain('label: null');
+  expect(contentText(speechKinds)).toContain('Wortmeldung in einer Plenarsitzung');
+  expect(contentText(speechKinds)).toContain('Wortmeldung eines Regierungsmitglieds');
+  expect(contentText(speechKinds)).not.toContain('label: null');
   const itemTypes = await runToolContract(listReference, { topic: 'item_types' });
   expect(itemTypes.structuredContent).toMatchObject({
     entries: expect.arrayContaining([
@@ -285,9 +304,35 @@ it('returns declared recovery for incompatible selectors and committee rows', as
   );
   const invalid = await runToolContract(listReference, { topic: 'periods', chamber: 'BR' });
   expect(invalid.structuredContent).toMatchObject({
-    error: { code: JsonRpcErrorCode.ValidationError, data: { reason: 'invalid_filter' } },
+    error: {
+      code: JsonRpcErrorCode.ValidationError,
+      data: {
+        reason: 'invalid_filter',
+        recovery: { hint: 'Select clubs or committees to use a period or chamber filter.' },
+      },
+    },
   });
-  expect(contentText(invalid)).toContain('Select clubs or committees');
+  expect(contentText(invalid)).toContain(
+    'Select clubs or committees to use a period or chamber filter.',
+  );
+  for (const badPeriod of [
+    { topic: 'committees' as const, period: 'BR2' },
+    { topic: 'clubs' as const, period: 'BR2' },
+    { topic: 'committees' as const, period: 'NOPE' },
+  ]) {
+    const unknown = await runToolContract(listReference, badPeriod);
+    expect(unknown.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.ValidationError,
+        data: {
+          reason: 'invalid_filter',
+          recovery: { hint: expect.stringMatching(/atparl_list_reference.*periods/i) },
+        },
+      },
+    });
+    expect(contentText(unknown)).toMatch(/atparl_list_reference.*periods/i);
+    expect(contentText(unknown)).not.toContain('Select clubs or committees');
+  }
   expect(request).not.toHaveBeenCalled();
   const malformed = await runToolContract(listReference, {
     topic: 'committees',

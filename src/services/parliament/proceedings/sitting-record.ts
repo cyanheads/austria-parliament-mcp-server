@@ -137,6 +137,9 @@ function videoKey(value: string | null | undefined, videoPath: RegExp) {
 type Debate = z.infer<typeof debateSchema>;
 type Progress = z.infer<typeof progressSchema>;
 
+const presidingOfficerPattern =
+  /,\s*(?:(?:(?:Zweite|Dritte)r?\s+)?Präsident(?:in)?\s+des\s+Nationalrates|(?:Vize)?Präsident(?:in)?\s+des\s+Bundesrates)$/iu;
+
 function speakingTurns(entries: Progress[], speakers: z.infer<typeof tupleSchema>[]) {
   const surnames = new Set(speakers.map((speaker) => surname(speaker[2])));
   const turns: NonNullable<Progress['speeches']> = [];
@@ -146,7 +149,8 @@ function speakingTurns(entries: Progress[], speakers: z.infer<typeof tupleSchema
       if (
         /^(?:Präsidium|Abstimmung|Zuweisung|Ordnungsruf|Ruf zur Sache|Sitzungsunterbrechung|Fortsetzung der Abstimmung, Ergebnis der namentlichen Abstimmung|Wortmeldung zur Geschäftsbehandlung)$/iu.test(
           name,
-        )
+        ) ||
+        presidingOfficerPattern.test(name)
       )
         continue;
       const last = turns.at(-1);

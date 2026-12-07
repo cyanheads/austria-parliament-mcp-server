@@ -160,7 +160,8 @@ export const listReference = tool('atparl_list_reference', {
       reason: 'invalid_filter',
       code: JsonRpcErrorCode.ValidationError,
       when: 'A period or chamber is invalid for the requested table.',
-      recovery: 'Select clubs or committees to use a period or chamber filter.',
+      recovery:
+        'Call atparl_list_reference with topic periods to list valid legislative period codes.',
     },
     {
       reason: 'upstream_contract',
@@ -176,6 +177,11 @@ export const listReference = tool('atparl_list_reference', {
       throw ctx.fail(
         'invalid_filter',
         'Only clubs and committees accept period or chamber filters.',
+        {
+          recovery: {
+            hint: 'Select clubs or committees to use a period or chamber filter.',
+          },
+        },
       );
     const period = scoped ? periodCode(input.period ?? CURRENT_PERIOD) : null;
     const base = {
