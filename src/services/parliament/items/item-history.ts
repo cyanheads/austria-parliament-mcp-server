@@ -159,7 +159,7 @@ function speeches(
       upstreamContract('The history returned a malformed speaker name.');
     const name = legalText(value, projection);
     if (!name) return [];
-    const parts = /^(.*) \(([A-Z](?:\/[A-Z]+)?)\)$/.exec(name);
+    const parts = /^(.*) \(([A-Z](?:\/(?:[A-Z][A-Za-z]*|-))?)\)$/.exec(name);
     const clubLetter = parts?.[2] ?? null;
     const person = personHref(rawLinks(value)[0]?.href);
     const anchors = speechAnchors.safeParse(row[protocolIndex]);

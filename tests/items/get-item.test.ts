@@ -654,6 +654,398 @@ it('keeps complete roll-call tallies on their own stages and retains incomplete 
   expect(contentText(result).match(/roll_call:/gu)).toHaveLength(2);
 });
 
+it('admits committee votes without outcome words across NR and BR reports', async () => {
+  const brConsent = 'Dafür: ÖVP, SPÖ, FPÖ, dagegen: - (Zustimmung gemäß Art. 50 Abs. 2 Z. 4 B-VG)';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    if (url.pathname === '/gegenstand/XXVIII/I/768')
+      return history({
+        gp_code: 'XXVIII',
+        nr_gp_code: 'XXVIII',
+        ityp: 'I',
+        inr: 768,
+        doktyp: 'AUB',
+        zitation: '768 d.B.',
+        stages: [
+          {
+            date: '26.11.2026',
+            text: '<a href="/ausschuss/XXVIII/A-WH/1/00940">Ausschuss für Wirtschaft, Industrie und Energie</a>: Antrag auf Annahme des unveränderten Gesetzesvorschlags<br>Dafür: ÖVP, SPÖ, NEOS, dagegen: FPÖ, GRÜNE',
+          },
+          { date: '26.11.2026', text: 'Ausschuss für Wirtschaft, Industrie und Energie: Bericht ' },
+          { date: '26.11.2026', text: 'Einlangen im Nationalrat' },
+          {
+            date: '02.12.2026',
+            text: 'Auf der <a href="/dokument/XXVIII/NRSITZ/110/TO_16770208.html">Tagesordnung</a> der <a href="/gegenstand/XXVIII/NRSITZ/110">110. Sitzung des Nationalrates</a>',
+          },
+        ],
+      });
+    if (url.pathname === '/gegenstand/XXVII/I/2420')
+      return history({
+        gp_code: 'XXVII',
+        nr_gp_code: 'XXVII',
+        ityp: 'I',
+        inr: 2420,
+        doktyp: 'AUB',
+        zitation: '2420 d.B.',
+        stages: [
+          {
+            date: '22.01.2024',
+            text: '<a href="/ausschuss/XXVII/A-VF/1/00900">Verfassungsausschuss</a>: Abänderungsantrag <b>angenommen</b><br>Dafür: ÖVP, SPÖ, GRÜNE, dagegen: FPÖ, NEOS',
+          },
+          {
+            date: '22.01.2024',
+            text: 'Verfassungsausschuss: Antrag auf Annahme des veränderten Gesetzesvorschlags - Verfassungsbestimmungen<br>Dafür: ÖVP, SPÖ, GRÜNE, dagegen: FPÖ, NEOS',
+          },
+          { date: '22.01.2024', text: 'Verfassungsausschuss: Bericht ' },
+          { date: '22.01.2024', text: 'Einlangen im Nationalrat' },
+          { date: '31.01.2024', text: 'Wortmeldungen in der Debatte' },
+        ],
+      });
+    if (url.pathname === '/gegenstand/XXVIII/I/164')
+      return history({
+        gp_code: 'XXVIII',
+        nr_gp_code: 'XXVIII',
+        ityp: 'I',
+        inr: 164,
+        doktyp: 'AUB',
+        zitation: '164 d.B.',
+        stages: [
+          {
+            date: '02.07.2025',
+            text: '<a href="/ausschuss/XXVIII/A-IA/1/00924">Ausschuss für innere Angelegenheiten</a>: Abänderungsantrag <b>angenommen</b><br>Dafür: ÖVP, SPÖ, NEOS, dagegen: FPÖ, GRÜNE',
+          },
+          {
+            date: '02.07.2025',
+            text: 'Ausschuss für innere Angelegenheiten: Antrag auf Annahme des veränderten Gesetzesvorschlags<br>Dafür: ÖVP, SPÖ, NEOS, dagegen: FPÖ, GRÜNE',
+          },
+          { date: '02.07.2025', text: 'Ausschuss für innere Angelegenheiten: Bericht ' },
+        ],
+      });
+    if (url.pathname === '/gegenstand/BR/I-BR/11895')
+      return history({
+        gp_code: 'BR',
+        nr_gp_code: 'XXVIII',
+        ityp: 'I-BR',
+        inr: 11895,
+        doktyp: 'AUB-BR',
+        zitation: '11895/BR d.B.',
+        stages: [
+          {
+            date: '01.12.2026',
+            text: '<a href="/ausschuss/BR/A-TK-BR/1/00864">Ausschuss für Tourismus, Kunst und Kultur des Bundesrates</a>: Bericht ',
+          },
+          { date: '01.12.2026', text: 'Einlangen im Bundesrat' },
+          {
+            date: '01.12.2026',
+            text: 'Ausschuss für Tourismus, Kunst und Kultur des Bundesrates: Antrag, keinen Einspruch zu erheben<br>Dafür: ÖVP, SPÖ, dagegen: FPÖ',
+          },
+          {
+            date: '01.12.2026',
+            text: 'Antrag, Zustimmung zu erteilen<br>Dafür: ÖVP, SPÖ, dagegen: FPÖ (Zustimmung gemäß Art. 50 Abs. 2 B-VG iVm Art. 50 Abs. 2 Z. 4 B-VG)',
+          },
+        ],
+      });
+    expect(url.pathname).toBe('/gegenstand/BR/I-BR/11896');
+    return history({
+      gp_code: 'BR',
+      nr_gp_code: 'XXVIII',
+      ityp: 'I-BR',
+      inr: 11896,
+      doktyp: 'AUB-BR',
+      zitation: '11896/BR d.B.',
+      stages: [
+        {
+          date: '01.12.2026',
+          text: '<a href="/ausschuss/BR/A-VE-BR/1/00386">Ausschuss für Verkehr des Bundesrates</a>: Bericht ',
+        },
+        {
+          date: '01.12.2026',
+          text: 'Ausschuss für Verkehr des Bundesrates: Antrag, keinen Einspruch zu erheben<br>Dafür: ÖVP, SPÖ, FPÖ, dagegen: -',
+        },
+        {
+          date: '01.12.2026',
+          text: `Antrag, Zustimmung zu erteilen<br>${brConsent}`,
+        },
+      ],
+    });
+  });
+
+  const nr768 = await runToolContract(getItem, { id: 'XXVIII/I/768', fields: ['stages', 'votes'] });
+  expect(nr768.structuredContent).toMatchObject({
+    votes: [
+      {
+        phase: null,
+        chamber: 'NR',
+        reading: null,
+        decision:
+          'Ausschuss für Wirtschaft, Industrie und Energie: Antrag auf Annahme des unveränderten Gesetzesvorschlags',
+        outcome: null,
+        text: 'Dafür: ÖVP, SPÖ, NEOS, dagegen: FPÖ, GRÜNE',
+        clubs: [
+          { name: 'ÖVP', code: 'V', seats: null, in_favor: true },
+          { name: 'SPÖ', code: 'S', seats: null, in_favor: true },
+          { name: 'NEOS', code: 'N', seats: null, in_favor: true },
+          { name: 'FPÖ', code: 'F', seats: null, in_favor: false },
+          { name: 'GRÜNE', code: 'G', seats: null, in_favor: false },
+        ],
+      },
+    ],
+  });
+  expect(contentText(nr768)).toContain('outcome: null');
+  expect(contentText(nr768)).toContain('Dafür: ÖVP, SPÖ, NEOS, dagegen: FPÖ, GRÜNE');
+
+  const nr2420 = await runToolContract(getItem, { id: 'XXVII/I/2420', fields: ['votes'] });
+  expect(nr2420.structuredContent).toMatchObject({
+    votes: [
+      { outcome: 'angenommen', reading: null },
+      {
+        phase: null,
+        chamber: 'NR',
+        reading: null,
+        decision:
+          'Verfassungsausschuss: Antrag auf Annahme des veränderten Gesetzesvorschlags - Verfassungsbestimmungen',
+        outcome: null,
+        clubs: [
+          { name: 'ÖVP', seats: null, in_favor: true },
+          { name: 'SPÖ', seats: null, in_favor: true },
+          { name: 'GRÜNE', seats: null, in_favor: true },
+          { name: 'FPÖ', seats: null, in_favor: false },
+          { name: 'NEOS', seats: null, in_favor: false },
+        ],
+      },
+    ],
+  });
+  expect(contentText(nr2420)).toContain('Verfassungsbestimmungen');
+
+  const nr164 = await runToolContract(getItem, { id: 'XXVIII/I/164', fields: ['votes'] });
+  expect(nr164.structuredContent).toMatchObject({
+    votes: [
+      { outcome: 'angenommen', reading: null },
+      {
+        phase: null,
+        chamber: 'NR',
+        reading: null,
+        decision:
+          'Ausschuss für innere Angelegenheiten: Antrag auf Annahme des veränderten Gesetzesvorschlags',
+        outcome: null,
+        clubs: [
+          { name: 'ÖVP', seats: null, in_favor: true },
+          { name: 'SPÖ', seats: null, in_favor: true },
+          { name: 'NEOS', seats: null, in_favor: true },
+          { name: 'FPÖ', seats: null, in_favor: false },
+          { name: 'GRÜNE', seats: null, in_favor: false },
+        ],
+      },
+    ],
+  });
+
+  const br11895 = await runToolContract(getItem, { id: 'BR/I-BR/11895', fields: ['votes'] });
+  expect(br11895.structuredContent).toMatchObject({
+    votes: [
+      {
+        phase: null,
+        chamber: 'BR',
+        reading: null,
+        decision:
+          'Ausschuss für Tourismus, Kunst und Kultur des Bundesrates: Antrag, keinen Einspruch zu erheben',
+        outcome: null,
+        clubs: [
+          { name: 'ÖVP', seats: null, in_favor: true },
+          { name: 'SPÖ', seats: null, in_favor: true },
+          { name: 'FPÖ', seats: null, in_favor: false },
+        ],
+      },
+      {
+        phase: null,
+        chamber: 'BR',
+        reading: null,
+        decision: 'Antrag, Zustimmung zu erteilen',
+        outcome: null,
+        clubs: [
+          { name: 'ÖVP', seats: null, in_favor: true },
+          { name: 'SPÖ', seats: null, in_favor: true },
+          { name: 'FPÖ', seats: null, in_favor: false },
+        ],
+      },
+    ],
+  });
+  expect(contentText(br11895)).toContain('Antrag, Zustimmung zu erteilen');
+  expect(contentText(br11895)).not.toContain('name: FPÖ (Zustimmung');
+
+  const br11896 = await runToolContract(getItem, { id: 'BR/I-BR/11896', fields: ['votes'] });
+  expect(br11896.structuredContent).toMatchObject({
+    votes: [
+      {
+        chamber: 'BR',
+        reading: null,
+        outcome: null,
+        clubs: [
+          { name: 'ÖVP', seats: null, in_favor: true },
+          { name: 'SPÖ', seats: null, in_favor: true },
+          { name: 'FPÖ', seats: null, in_favor: true },
+        ],
+      },
+      {
+        chamber: 'BR',
+        reading: null,
+        decision: 'Antrag, Zustimmung zu erteilen',
+        outcome: null,
+        text: brConsent,
+        clubs: [
+          { name: 'ÖVP', seats: null, in_favor: true },
+          { name: 'SPÖ', seats: null, in_favor: true },
+          { name: 'FPÖ', seats: null, in_favor: true },
+        ],
+      },
+    ],
+  });
+  expect(contentText(br11896)).toContain(brConsent);
+});
+
+it('admits split and standalone committee votes without fabricating a parenthetical outcome', async () => {
+  const split26 =
+    'Getrennte Abstimmung (mit wechselnden Mehrheiten (dafür: V, S, F, N dagegen: J, bzw. dafür: V, S, F, J dagegen N, bzw. dafür: V, F, N dagegen: S, J, bzw. einstimmig))';
+  const split23 =
+    'Getrennte Abstimmung (teils einstimmig, teils mit Stimmenmehrheit (dafür: S, V, F bzw. S, V, G, F))';
+  const rollCallText =
+    'Namentliche Abstimmung (abgegebene Stimmen: 176; davon Ja-Stimmen: 105, Nein-Stimmen: 71)';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    if (url.pathname === '/gegenstand/XXVI/I/687')
+      return history({
+        gp_code: 'XXVI',
+        nr_gp_code: 'XXVI',
+        ityp: 'I',
+        inr: 687,
+        doktyp: 'AUB',
+        zitation: '687 d.B.',
+        stages: [
+          {
+            date: '02.07.2019',
+            text: `Budgetausschuss: Antrag auf Annahme des veränderten Gesetzesvorschlags<br>${split26}`,
+          },
+          {
+            date: '02.07.2019',
+            text: `Budgetausschuss: Abänderungsantrag <b>angenommen</b><br>${split26}`,
+          },
+          { date: '02.07.2019', text: 'Beschluss im Nationalrat' },
+          {
+            date: '02.07.2019',
+            text: 'Mehrheit von zwei Dritteln der abgegebenen Stimmen erforderlich',
+          },
+          { date: '02.07.2019', text: 'Zweite und dritte Lesung' },
+          { date: '02.07.2019', text: 'Ausschussbericht (Änderungen wie angenommen)' },
+        ],
+      });
+    if (url.pathname === '/gegenstand/XXIII/I/683')
+      return history({
+        gp_code: 'XXIII',
+        nr_gp_code: 'XXIII',
+        ityp: 'I',
+        inr: 683,
+        doktyp: 'AUB',
+        zitation: '683 d.B.',
+        stages: [
+          {
+            date: '22.09.2008',
+            text: `Finanzausschuss: Antrag auf Annahme des veränderten Gesetzesvorschlags<br>${split23}`,
+          },
+        ],
+      });
+    expect(url.pathname).toBe('/gegenstand/XXVIII/I/203');
+    return history({
+      ...bill,
+      stages: [
+        {
+          date: '15.07.2025',
+          text: 'Verfassungsausschuss: Antrag auf Annahme des Gesetzesvorschlags<br>mehrstimmig (dafür: V, S, teilweise N)',
+        },
+        {
+          date: '15.07.2025',
+          text: 'Verfassungsausschuss: Antrag auf Annahme<br>Einstimmig',
+        },
+        {
+          date: '15.07.2025',
+          text: `Verfassungsausschuss: Antrag auf Annahme<br>${rollCallText}`,
+        },
+      ],
+    });
+  });
+
+  const nr687 = await runToolContract(getItem, { id: 'XXVI/I/687', fields: ['votes'] });
+  expect(nr687.structuredContent).toMatchObject({
+    votes: [
+      {
+        phase: null,
+        chamber: 'NR',
+        reading: null,
+        decision: 'Budgetausschuss: Antrag auf Annahme des veränderten Gesetzesvorschlags',
+        outcome: null,
+        text: split26,
+        clubs: [],
+      },
+      {
+        phase: null,
+        chamber: 'NR',
+        reading: null,
+        decision: 'Budgetausschuss: Abänderungsantrag angenommen',
+        outcome: 'angenommen',
+        text: split26,
+        clubs: [],
+      },
+    ],
+  });
+  expect(contentText(nr687)).toContain('outcome: null');
+  expect(contentText(nr687)).toContain(split26);
+  expect(contentText(nr687)).not.toContain('Beschluss im Nationalrat');
+  expect(contentText(nr687)).not.toContain('Änderungen wie angenommen');
+
+  const nr683 = await runToolContract(getItem, { id: 'XXIII/I/683', fields: ['votes'] });
+  expect(nr683.structuredContent).toMatchObject({
+    votes: [
+      {
+        phase: null,
+        chamber: 'NR',
+        reading: null,
+        decision: 'Finanzausschuss: Antrag auf Annahme des veränderten Gesetzesvorschlags',
+        outcome: null,
+        text: split23,
+        clubs: [],
+      },
+    ],
+  });
+  expect(contentText(nr683)).toContain('outcome: null');
+  expect(contentText(nr683)).toContain(split23);
+
+  const standalone = await runToolContract(getItem, { id: 'XXVIII/I/203', fields: ['votes'] });
+  expect(standalone.structuredContent).toMatchObject({
+    votes: [
+      {
+        reading: null,
+        outcome: null,
+        text: 'mehrstimmig (dafür: V, S, teilweise N)',
+        clubs: [],
+      },
+      {
+        reading: null,
+        outcome: 'einstimmig',
+        text: 'Einstimmig',
+        clubs: [],
+      },
+      {
+        reading: null,
+        outcome: null,
+        text: rollCallText,
+        clubs: [],
+        roll_call: { cast: 176, yes: 105, no: 71 },
+      },
+    ],
+  });
+  expect(contentText(standalone)).toContain('mehrstimmig (dafür: V, S, teilweise N)');
+  expect(contentText(standalone)).toContain('outcome: einstimmig');
+  expect(contentText(standalone)).toContain('cast: 176');
+});
+
 it('outlines phase and top-level stages by counting eligible speech turns', async () => {
   const header = ['Name und Klub', 'Wortmeldungsart', 'Protokoll', 'Video'].map((label) => ({
     label,
@@ -718,6 +1110,301 @@ it('outlines phase and top-level stages by counting eligible speech turns', asyn
     expect(selected.structuredContent).not.toHaveProperty('stages');
     expect(contentText(selected)).not.toContain('speeches');
   }
+});
+
+it('parses mixed-case and historical Bundesrat speaker club suffixes', async () => {
+  const header = [
+    { label: 'Name und Fraktion', class: 'his-col-namefraktion' },
+    { label: 'Wortmeldungsart', class: 'his-col-wortmeldungsart' },
+    { label: 'Protokoll', class: 'his-col-protokoll' },
+    { label: 'Video', class: 'his-col-video' },
+  ];
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    if (url.pathname === '/gegenstand/XXVII/I/2238')
+      return history({
+        gp_code: 'XXVII',
+        nr_gp_code: 'XXVII',
+        ityp: 'I',
+        inr: 2238,
+        doktyp: 'RV',
+        zitation: '2238 d.B.',
+        progress: [{ id: 7, name: 'Plenarberatungen BR', empty: false }],
+        phase: [
+          {
+            id: 7,
+            name: 'Plenarberatungen BR',
+            stages: [
+              {
+                date: '15.02.2024',
+                text: 'Wortmeldungen in der Debatte',
+                reden: {
+                  data: {
+                    header,
+                    rows: [
+                      [
+                        '<a href="/person/24111" target="_blank">Mag. Isabella Theuermann (F/K)</a>',
+                        'Contra',
+                        null,
+                        null,
+                      ],
+                      [
+                        '<a href="/person/25214" target="_blank">Bernadette Geieregger, BA MSc (V/N)</a>',
+                        'Pro',
+                        null,
+                        null,
+                      ],
+                      [
+                        '<a href="/person/14839" target="_blank">Mag. Elisabeth Grossmann (S/St)</a>',
+                        'Pro',
+                        null,
+                        null,
+                      ],
+                      [
+                        '<a href="/person/67939" target="_blank">Marco Schreuder (G/W)</a>',
+                        'Pro',
+                        null,
+                        null,
+                      ],
+                      [
+                        '<a href="/person/2979" target="_blank">BM Mag. Karoline Edtstadler (V)</a>',
+                        'Regierungsbank',
+                        null,
+                        null,
+                      ],
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      });
+    if (url.pathname === '/gegenstand/XXVIII/I/136')
+      return history({
+        gp_code: 'XXVIII',
+        nr_gp_code: 'XXVIII',
+        ityp: 'I',
+        inr: 136,
+        doktyp: 'RV',
+        zitation: '136 d.B.',
+        progress: [{ id: 7, name: 'Plenarberatungen BR', empty: false }],
+        phase: [
+          {
+            id: 7,
+            name: 'Plenarberatungen BR',
+            stages: [
+              {
+                date: '17.07.2025',
+                text: 'Wortmeldungen in der Debatte',
+                reden: {
+                  data: {
+                    header,
+                    rows: [
+                      [
+                        '<a href="/person/31964" target="_blank">Werner Gradwohl (F/St)</a>',
+                        'Contra',
+                        null,
+                        null,
+                      ],
+                      [
+                        '<a href="/person/4986" target="_blank">Ernest Schwindsackl (V/St)</a>',
+                        'Pro',
+                        null,
+                        null,
+                      ],
+                      [
+                        '<a href="/person/22061" target="_blank">Dipl.-Ing. Dr. Maria Huber (G/St)</a>',
+                        'Pro',
+                        null,
+                        null,
+                      ],
+                      [
+                        '<a href="/person/18446" target="_blank">Ferdinand Tiefnig (V/O)</a>',
+                        'Pro',
+                        null,
+                        null,
+                      ],
+                      [
+                        '<a href="/person/3727" target="_blank">Marlies Steiner-Wieser</a>',
+                        'Pro',
+                        null,
+                        null,
+                      ],
+                    ],
+                  },
+                },
+              },
+            ],
+          },
+        ],
+      });
+    expect(url.pathname).toBe('/gegenstand/XX/I/1997');
+    return history({
+      gp_code: 'XX',
+      nr_gp_code: 'XX',
+      ityp: 'I',
+      inr: 1997,
+      doktyp: 'RV',
+      zitation: '1997 d.B.',
+      progress: [{ id: 7, name: 'Plenarberatungen BR', empty: false }],
+      phase: [
+        {
+          id: 7,
+          name: 'Plenarberatungen BR',
+          stages: [
+            {
+              date: '22.07.1999',
+              text: 'Wortmeldungen in der Debatte',
+              reden: {
+                data: {
+                  header,
+                  rows: [
+                    [
+                      '<a href="/person/3631" target="_blank">Dr. Michael Ludwig (S/-)</a>',
+                      null,
+                      null,
+                      null,
+                    ],
+                    [
+                      '<a href="/person/6817" target="_blank">Mag. Melitta Trunk</a>',
+                      null,
+                      null,
+                      null,
+                    ],
+                  ],
+                },
+              },
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  const nr2238 = await runToolContract(getItem, {
+    id: 'XXVII/I/2238',
+    fields: ['stages'],
+    include_speeches: true,
+  });
+  expect(nr2238.structuredContent).toMatchObject({
+    stages: [
+      {
+        phase: 7,
+        speeches: [
+          {
+            name: 'Mag. Isabella Theuermann',
+            club_letter: 'F/K',
+            club: { name: 'FPÖ', code: 'F' },
+            pad: '24111',
+          },
+          {
+            name: 'Bernadette Geieregger, BA MSc',
+            club_letter: 'V/N',
+            club: { name: 'ÖVP', code: 'V' },
+            pad: '25214',
+          },
+          {
+            name: 'Mag. Elisabeth Grossmann',
+            club_letter: 'S/St',
+            club: { name: 'SPÖ', code: 'S' },
+            pad: '14839',
+          },
+          {
+            name: 'Marco Schreuder',
+            club_letter: 'G/W',
+            club: { name: 'GRÜNE', code: 'G' },
+            pad: '67939',
+          },
+          {
+            name: 'BM Mag. Karoline Edtstadler',
+            club_letter: 'V',
+            club: { name: 'ÖVP', code: 'V' },
+            pad: '2979',
+          },
+        ],
+      },
+    ],
+  });
+  expect(contentText(nr2238)).toContain('club_letter: S/St');
+  expect(contentText(nr2238)).not.toContain('name: Mag. Elisabeth Grossmann (S/St)');
+
+  const nr136 = await runToolContract(getItem, {
+    id: 'XXVIII/I/136',
+    fields: ['stages'],
+    include_speeches: true,
+  });
+  expect(nr136.structuredContent).toMatchObject({
+    stages: [
+      {
+        phase: 7,
+        speeches: [
+          {
+            name: 'Werner Gradwohl',
+            club_letter: 'F/St',
+            club: { name: 'FPÖ', code: 'F' },
+            pad: '31964',
+          },
+          {
+            name: 'Ernest Schwindsackl',
+            club_letter: 'V/St',
+            club: { name: 'ÖVP', code: 'V' },
+            pad: '4986',
+          },
+          {
+            name: 'Dipl.-Ing. Dr. Maria Huber',
+            club_letter: 'G/St',
+            club: { name: 'GRÜNE', code: 'G' },
+            pad: '22061',
+          },
+          {
+            name: 'Ferdinand Tiefnig',
+            club_letter: 'V/O',
+            club: { name: 'ÖVP', code: 'V' },
+            pad: '18446',
+          },
+          {
+            name: 'Marlies Steiner-Wieser',
+            club_letter: null,
+            club: null,
+            pad: '3727',
+          },
+        ],
+      },
+    ],
+  });
+  for (const snippet of ['club_letter: F/St', 'club_letter: V/St', 'club_letter: G/St'])
+    expect(contentText(nr136)).toContain(snippet);
+  expect(contentText(nr136)).not.toContain('name: Werner Gradwohl (F/St)');
+
+  const nr1997 = await runToolContract(getItem, {
+    id: 'XX/I/1997',
+    fields: ['stages'],
+    include_speeches: true,
+  });
+  expect(nr1997.structuredContent).toMatchObject({
+    stages: [
+      {
+        phase: 7,
+        speeches: [
+          {
+            name: 'Dr. Michael Ludwig',
+            club_letter: 'S/-',
+            club: { name: 'SPÖ', code: 'S' },
+            pad: '3631',
+          },
+          {
+            name: 'Mag. Melitta Trunk',
+            club_letter: null,
+            club: null,
+            pad: '6817',
+          },
+        ],
+      },
+    ],
+  });
+  expect(contentText(nr1997)).toContain('club_letter: S/-');
+  expect(contentText(nr1997)).not.toContain('name: Dr. Michael Ludwig (S/-)');
 });
 
 it('withholds a restricted subject copied across a line break', async () => {

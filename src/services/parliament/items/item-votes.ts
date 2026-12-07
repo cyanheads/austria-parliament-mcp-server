@@ -10,6 +10,7 @@ type StructuredVote = z.infer<typeof sourceVote>;
 
 const readingOrDecision =
   /(?:\b(?:in\s+)?(erster|zweiter|dritter|[123]\.)\s+Lesung\b)|(\b(?:angenommen|abgelehnt|beschlossen|kein Einspruch|keinen Einspruch|Einspruch zu erheben|Zustimmung erteilt)\b)/i;
+const positionHead = /\b(Dafür|Dagegen)\s*:/giu;
 const standaloneVoteWording =
   /^(mehrstimmig|wechselnde Mehrheiten|einstimmig|namentliche Abstimmung)(?:[ \t]+\(([^\r\n]*)\))?$/im;
 
@@ -21,6 +22,21 @@ function topLevelText(text: string): string {
     const visible = depth === 0 ? char : ' ';
     if (char === ')' && depth > 0) depth--;
     return visible;
+  });
+}
+
+function topLevelPositions(topLevel: string) {
+  const headers = [...topLevel.matchAll(positionHead)];
+  return headers.map((header, index) => {
+    const start = header.index + header[0].length;
+    const nextStart = headers[index + 1]?.index ?? topLevel.length;
+    const segment = topLevel.slice(start, nextStart);
+    const lineEnd = segment.indexOf('\n');
+    return {
+      index: header.index,
+      inFavor: header[1]?.toLocaleLowerCase('de-AT') === 'dafür',
+      names: lineEnd === -1 ? segment : segment.slice(0, lineEnd),
+    };
   });
 }
 
@@ -47,42 +63,27 @@ export function stageVotes(
   for (const stage of stages) {
     const text = stage.text;
     if (!text) continue;
-    const match = readingOrDecision.exec(text);
-    if (!match) continue;
+    const topLevel = topLevelText(text);
+    const split = /\bGetrennte Abstimmung\b/i.exec(topLevel);
+    const positions = split ? [] : topLevelPositions(topLevel);
+    const voteMarker = split ?? positions[0];
+    const standalone = voteMarker ? null : standaloneVoteWording.exec(text);
+    const match = readingOrDecision.exec(topLevel);
+    if (!match && !voteMarker && !standalone) continue;
     const outcome =
       /\b(angenommen|abgelehnt|beschlossen|mehrheitlich|einstimmig)\b/i
-        .exec(text)?.[1]
+        .exec(topLevel)?.[1]
         ?.toLowerCase() ?? null;
-    const reading = match[1]
+    const reading = match?.[1]
       ? /^e|^1/i.test(match[1])
         ? 1
         : /^z|^2/i.test(match[1])
           ? 2
           : 3
       : null;
-    const topLevel = topLevelText(text);
-    const split = /\bGetrennte Abstimmung\b/i.exec(topLevel);
-    const positions = split
-      ? []
-      : [
-          ...topLevel.matchAll(
-            /\b(Dafür|Dagegen)\s*:\s*(.*?)(?=(?:[,\s]+Dafür|[,\s]+Dagegen)\s*:|$)/giu,
-          ),
-        ];
-    if (
-      !positions.length &&
-      !split &&
-      !outcome &&
-      reading === null &&
-      !/Einspruch|Zustimmung/i.test(text)
-    )
-      continue;
-    if (reading === null && !positions.length && !split && /^Beschluss im /i.test(text)) continue;
-    const clubs = positions.flatMap((position) => {
-      const start = position.index + position[0].indexOf(':') + 1;
-      const names = topLevel.slice(start, position.index + position[0].length);
-      const inFavor = position[1]?.toLocaleLowerCase('de-AT') === 'dafür';
-      return names.split(/[,;]/u).flatMap((name) => {
+    if (reading === null && !voteMarker && !standalone && /^Beschluss im /i.test(text)) continue;
+    const clubs = positions.flatMap(({ names, inFavor }) =>
+      names.split(/[,;]/u).flatMap((name) => {
         const value = name.trim();
         return value && value !== '-'
           ? [
@@ -93,10 +94,8 @@ export function stageVotes(
               },
             ]
           : [];
-      });
-    });
-    const voteMarker = split ?? positions[0];
-    const standalone = voteMarker ? null : standaloneVoteWording.exec(text);
+      }),
+    );
     const rollCall =
       standalone?.[1]?.toLowerCase() === 'namentliche abstimmung' && standalone[2]
         ? parseRollCallTally(standalone[2])
