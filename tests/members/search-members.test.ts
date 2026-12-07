@@ -1,4 +1,5 @@
 /** @fileoverview Roster selection and pagination through the MCP contract. */
+import { z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode, McpError } from '@cyanheads/mcp-ts-core/errors';
 import { createMockContext, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, expect, it, vi } from 'vitest';
@@ -720,4 +721,72 @@ it('rejects a whitespace-only name through the argument contract', async () => {
   });
   expect(contentText(result)).toContain('name_contains');
   expect(request).not.toHaveBeenCalled();
+});
+
+it('treats blank sitting_on and chamber as omitted while still rejecting invalid non-empty values', async () => {
+  vi.resetModules();
+  const { searchMembers: isolated } = await import(
+    '@/mcp-server/tools/definitions/search-members.tool.js'
+  );
+  expect(z.toJSONSchema(isolated.input, { io: 'input', unrepresentable: 'any' })).toMatchObject({
+    properties: { chamber: { default: 'NR' } },
+  });
+  const label = 'ab 24.10.2024: XXVIII. Gesetzgebungsperiode';
+  const request = stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(JSON.parse(String(init?.body))).toEqual({
+      'ATTR_JSON.mandate_detail.gremium_name': ['Nationalrat'],
+      'ATTR_JSON.mandate_detail.gp_text_full_short': [label],
+    });
+    return Response.json(
+      filterEnvelope(
+        ['PERSON_NAME', 'ATTR_JSON'],
+        [
+          [
+            'Alma',
+            {
+              pad_intern: 9201,
+              mandate_detail: [
+                {
+                  gremium_name: 'Nationalrat',
+                  gp_code: 'XXVIII',
+                  gp_text_full_short: label,
+                  mandat_von: '24.10.2024',
+                },
+              ],
+            },
+          ],
+        ],
+      ),
+    );
+  });
+  for (const input of [
+    { chamber: 'NR', sitting_on: '', limit: 3 },
+    { chamber: '', limit: 3 },
+    { chamber: '', sitting_on: '', limit: 3 },
+  ] as const) {
+    const result = await runToolContract(isolated, input);
+    expect(result.structuredContent).toMatchObject({
+      count: 1,
+      filters: { chamber: 'NR', period: 'XXVIII' },
+      items: [{ pad: '9201' }],
+    });
+    expect(result.structuredContent).not.toHaveProperty('filters.sitting_on');
+    expect(contentText(result)).toContain('9201');
+    expect(contentText(result)).not.toContain('sitting_on');
+    expect(contentText(result)).not.toContain('undefined');
+  }
+  expect(request.mock.calls.filter(([url]) => String(url).includes('/data/409'))).toHaveLength(1);
+  for (const [bad, field] of [
+    [{ sitting_on: ' ' }, 'sitting_on'],
+    [{ sitting_on: 'not-a-date' }, 'sitting_on'],
+    [{ chamber: 'XX' }, 'chamber'],
+    [{ chamber: ' ' }, 'chamber'],
+  ] as const) {
+    const invalid = await runToolContract(isolated, bad as never);
+    expect(invalid.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.InvalidParams, data: { reason: 'invalid_arguments' } },
+    });
+    expect(contentText(invalid)).toContain(field);
+  }
 });

@@ -44,7 +44,14 @@ const affiliationKeys = [
 
 /** Supported member roster filters. */
 export const memberFilters = {
-  chamber: chamberSchema.default('NR'),
+  chamber: z
+    .preprocess(
+      (value: z.input<typeof chamberSchema> | '' | undefined) => (value === '' ? undefined : value),
+      chamberSchema.default('NR'),
+    )
+    .describe(
+      'NR Nationalrat, BR Bundesrat, PN Provisorische Nationalversammlung, or KN Konstituierende Nationalversammlung.',
+    ),
   period: blankAsUnset(
     z.union([
       z
@@ -57,12 +64,9 @@ export const memberFilters = {
   ).describe(
     'Nationalrat period as a Roman numeral or number, PN or KN for historical assemblies, or BR1, BR2 or an exact Bundesrat era label. Use all with name_contains for NR or BR without affiliation or sitting_on. Omit to infer the scope from sitting_on or use the chamber default.',
   ),
-  sitting_on: z.iso
-    .date()
-    .optional()
-    .describe(
-      'Austrian calendar date, YYYY-MM-DD. Include mandates covering the date. Omit period to infer a unique period or era from the date.',
-    ),
+  sitting_on: blankAsUnset(z.iso.date()).describe(
+    'Austrian calendar date, YYYY-MM-DD. Include mandates covering the date. Omit period to infer a unique period or era from the date.',
+  ),
   club: blankAsUnset(z.string().trim().min(1)).describe(
     'Exact member club name from atparl_list_reference with topic clubs, or a verified short name or unambiguous letter for the selected chamber and period.',
   ),
@@ -308,7 +312,6 @@ export async function searchMemberRecords(input: SearchInput, signal: AbortSigna
   const candidates = [...selected.values()].slice(offset, offset + limit);
   const items = candidates.filter((member) => !policy.blocked(member.url));
   const withheld = candidates.length - items.length;
-  const { limit: _, page: __, ...requestedFilters } = input;
   const club = affiliations.find(({ field }) => field === 'club')?.value;
   const notices = [];
   if (input.limit > limit) notices.push('The requested limit was clamped to 100.');
@@ -328,8 +331,15 @@ export async function searchMemberRecords(input: SearchInput, signal: AbortSigna
     ...(withheld ? { withheld_reason: 'delisted' as const } : {}),
     data_as_of: lastSync ? viennaTimestamp(lastSync) : null,
     filters: {
-      ...requestedFilters,
+      chamber,
+      ...(sitting_on !== undefined && { sitting_on }),
       ...(club && { club }),
+      ...(input.electoral_party !== undefined && { electoral_party: input.electoral_party }),
+      ...(input.bundesland !== undefined && { bundesland: input.bundesland }),
+      ...(input.constituency !== undefined && { constituency: input.constituency }),
+      ...(gender !== undefined && { gender }),
+      ...(presidents_only !== undefined && { presidents_only }),
+      ...(name_contains !== undefined && { name_contains }),
       period,
     },
     source: memberCredit(`${ORIGIN}/Filter/api/filter/data/409`),
