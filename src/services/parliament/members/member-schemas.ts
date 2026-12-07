@@ -127,6 +127,10 @@ export const memberFunctionSchema = z
 
 /** Paginated entries from the Parliament website speech index. */
 export const speechesSchema = z.object({
+  period: z
+    .string()
+    .optional()
+    .describe('Canonical legislative period filter applied to the speech list, when supplied.'),
   ...paginationOutput,
   source: memberSourceSchema.describe('Speech-index source and website terms'),
   items: z

@@ -81,8 +81,7 @@ export async function memberSpeeches(
   source: ParliamentSource,
   policy: Delistings,
   pad: string,
-  page: number,
-  requestedLimit: number,
+  { page, limit: requestedLimit, period }: { page: number; limit: number; period?: string },
   signal: AbortSignal,
 ): Promise<z.infer<typeof speechesSchema>> {
   const { rows, lastSync } = await source.filter(
@@ -138,6 +137,7 @@ export async function memberSpeeches(
         },
       };
     })
+    .filter((entry) => period === undefined || entry.item.period === period)
     .sort(
       (a, b) =>
         b.item.date.localeCompare(a.item.date) ||
@@ -159,8 +159,12 @@ export async function memberSpeeches(
   const withheld = candidates.length - items.length;
   const notices: string[] = [];
   if (requestedLimit > limit) notices.push('The requested limit was clamped to 100.');
+  if (period !== undefined && !count) {
+    notices.push(`No plenary speeches matched period ${period} for this member.`);
+  }
   if (count && !candidates.length) notices.push(beyondEndNotice);
   return {
+    ...(period !== undefined ? { period } : {}),
     items,
     count,
     page,

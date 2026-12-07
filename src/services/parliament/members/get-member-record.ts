@@ -78,7 +78,7 @@ function projectBiography(
 /** Get a public person page and optionally a page of plenary speech references. */
 export async function getMemberRecord(
   pad: string,
-  speechPage: { page: number; limit: number } | null,
+  speechPage: { page: number; limit: number; period?: string } | null,
   signal: AbortSignal,
 ) {
   const path = `/person/${pad}`;
@@ -127,7 +127,7 @@ export async function getMemberRecord(
     ? projectBiography(biografie.kurzbiografie)
     : undefined;
   const speeches = speechPage
-    ? await memberSpeeches(source, policy, pad, speechPage.page, speechPage.limit, signal)
+    ? await memberSpeeches(source, policy, pad, speechPage, signal)
     : undefined;
   return {
     found: true as const,

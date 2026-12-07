@@ -1,6 +1,7 @@
 /** Read the licensed fields of an Austrian Parliament person record by PAD. */
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
+import { blankAsUnset } from '../../../services/parliament/blank-as-unset.js';
 import { formatRecord } from '../../../services/parliament/common.js';
 import { getMemberRecord } from '../../../services/parliament/members/get-member-record.js';
 import {
@@ -11,11 +12,12 @@ import {
   paginationInput,
   speechesSchema,
 } from '../../../services/parliament/members/member-schemas.js';
+import { sittingPeriod } from '../../../services/parliament/proceedings/sitting-path.js';
 
 /** Look up a member, including optional paginated plenary speech references. */
 export const getMember = tool('atparl_get_member', {
   description:
-    'Read an Austrian parliamentary member’s public mandate and function history and biography by PAD, with optional paginated plenary speech links.',
+    'Read an Austrian parliamentary member’s public mandate and function history and biography by PAD, with optional paginated plenary speech links filterable by legislative period.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({
     pad: padSchema,
@@ -23,6 +25,14 @@ export const getMember = tool('atparl_get_member', {
       .boolean()
       .default(false)
       .describe('Include the Parliament website’s plenary speech index for this member'),
+    period: blankAsUnset(
+      z.union([
+        z.string().describe('Roman legislative period code.'),
+        z.number().int().positive().describe('Arabic legislative period number.'),
+      ]),
+    ).describe(
+      'Concurrent Nationalrat legislative period (Roman code or Arabic number) to filter plenary speeches when include_speeches is true. Matches both Nationalrat and Bundesrat speeches from that period.',
+    ),
     page: paginationInput.page
       .removeDefault()
       .optional()
@@ -67,8 +77,9 @@ export const getMember = tool('atparl_get_member', {
     {
       reason: 'invalid_filter',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'Speech pagination was supplied without requesting speeches.',
-      recovery: 'Set include_speeches to true or omit page and limit.',
+      when: 'Speech options were supplied without requesting speeches, or the period is invalid.',
+      recovery:
+        'Call atparl_list_reference with topic periods to list valid Nationalrat legislative period codes.',
     },
     {
       reason: 'upstream_contract',
@@ -79,12 +90,30 @@ export const getMember = tool('atparl_get_member', {
     },
   ],
   handler(input, ctx) {
-    if (!input.include_speeches && (input.page !== undefined || input.limit !== undefined)) {
-      throw ctx.fail('invalid_filter', 'page and limit require include_speeches to be true.');
+    if (
+      !input.include_speeches &&
+      (input.page !== undefined || input.limit !== undefined || input.period !== undefined)
+    ) {
+      throw ctx.fail(
+        'invalid_filter',
+        'page, limit, and period require include_speeches to be true.',
+        {
+          recovery: {
+            hint: 'Set include_speeches to true or omit page, limit, and period.',
+          },
+        },
+      );
     }
+    const period = input.period !== undefined ? sittingPeriod(input.period) : undefined;
     return getMemberRecord(
       input.pad,
-      input.include_speeches ? { page: input.page ?? 1, limit: input.limit ?? 25 } : null,
+      input.include_speeches
+        ? {
+            page: input.page ?? 1,
+            limit: input.limit ?? 25,
+            ...(period !== undefined ? { period } : {}),
+          }
+        : null,
       ctx.signal,
     );
   },
