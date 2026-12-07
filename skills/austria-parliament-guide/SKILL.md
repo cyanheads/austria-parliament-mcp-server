@@ -4,7 +4,7 @@ description: Use atparl_* to trace Austrian bills to promulgation, verify club v
 license: Apache-2.0
 metadata:
   author: "cyanheads"
-  version: "1.2"
+  version: "1.3"
 ---
 
 ## Scope
@@ -27,7 +27,7 @@ Use Austrian Parliament records to establish what was introduced, debated, voted
 ## Workflows
 
 - **From a bill to a law.** Read the matching item with `atparl_get_item` and follow related items by their published relationship. Use the gazette citation, RIS URL, and RIS document number from the history to locate the promulgated text. Use the parliamentary citation when citing the bill or its proceedings.
-- **From a debate to a quotation.** Open the sitting and select the debate by the outline's debate-and-part ID, or request full speaker turns in the item history when starting from a stage. A joint TOP (*Tagesordnungspunkt*) range groups discussion of several agenda items, so the sitting's speaker list describes the whole debate. Read the speaker's protocol link when present. Otherwise, open the complete HTML protocol with `atparl_get_document` and inspect its outline when returned. Use a returned RN (*Randnummer*) anchor or section to pinpoint the passage. A PDF-only result identifies a published protocol and supplies a source link for separate inspection.
+- **From a debate to a quotation.** Open the sitting and select the debate by the outline's debate-and-part ID, or request full speaker turns in the item history when starting from a stage. To read one member's speeches from an older legislative period without paging through newer periods, pass `period` with `include_speeches: true` on `atparl_get_member`. A joint TOP (*Tagesordnungspunkt*) range groups discussion of several agenda items, so the sitting's speaker list describes the whole debate. Read the speaker's protocol link when present. Otherwise, open the complete HTML protocol with `atparl_get_document` and inspect its outline when returned. Use a returned RN (*Randnummer*) anchor, pre-XXVIII speech anchor (`#RU_…`/`#R_…`, `ru-…`), or section ID to pinpoint the passage. A PDF-only result identifies a published protocol and supplies a source link for separate inspection.
 - **Historical members.** To establish who held a seat on a date, use `sitting_on` with the chamber and any affiliation filters. Parliament’s `active` flag can remain true after a member leaves the chamber. If two periods share a boundary date, supply the period relevant to the question. To trace a person across periods, use an all-period name search and check dates and affiliation on the same returned mandate. Resolve affiliation labels with `atparl_list_reference`. A Bundesrat search scoped to a Nationalrat period selects overlapping mandates, and the returned mandates can retain the Bundesrat era label.
 - **Find search vocabulary.** Start with a known item or a narrow title search, then copy exact German keywords or EuroVoc terms from a matching result. For club filters, use the item vocabulary for the selected chamber and period. Check coverage before inferring anything about a missing item tag. For written questions, start with a citation or procedural filters such as date or person. A mixed title search omits written questions.
 - **Trace a report.** Select the report family in `atparl_search_items`, or follow the report citation or canonical ID from a committee report's item history. Cite the factual metadata under its stated source terms and use the official record for the full report and its attachments.

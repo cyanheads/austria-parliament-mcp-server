@@ -166,14 +166,17 @@ Handlers throw — the framework catches, classifies, and formats.
 ```ts
 errors: [
   { reason: 'invalid_filter', code: JsonRpcErrorCode.ValidationError,
-    when: 'Speech pagination was supplied without requesting speeches.',
-    recovery: 'Set include_speeches to true or omit page and limit.' },
+    when: 'Speech pagination or period was supplied without requesting speeches, or the period is unknown.',
+    recovery: 'Call atparl_list_reference with topic periods to list valid Nationalrat legislative period codes.' },
 ],
 handler(input, ctx) {
-  if (!input.include_speeches && (input.page !== undefined || input.limit !== undefined)) {
-    throw ctx.fail('invalid_filter', 'page and limit require include_speeches to be true.');
+  if (!input.include_speeches && (input.page !== undefined || input.limit !== undefined || input.period !== undefined)) {
+    throw ctx.fail('invalid_filter', 'page, limit, and period require include_speeches to be true.', {
+      recovery: { hint: 'Set include_speeches to true or omit page, limit, and period.' },
+    });
   }
-  return getMemberRecord(input.pad, input.include_speeches ? { page: input.page ?? 1, limit: input.limit ?? 25 } : null, ctx.signal);
+  const period = input.period === undefined ? undefined : sittingPeriod(input.period);
+  return getMemberRecord(input.pad, input.include_speeches ? { page: input.page ?? 1, limit: input.limit ?? 25, period } : null, ctx.signal);
 }
 ```
 

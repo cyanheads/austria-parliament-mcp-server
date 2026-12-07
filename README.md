@@ -85,8 +85,8 @@ Parliamentary records of Austria's Nationalrat (`NR`) and Bundesrat (`BR`) from 
 
 ### `atparl_get_document` <sub>tool</sub>
 
-- An official `/dokument/` URL or path from another result can point to an HTML plenary protocol with a Randnummer (RN) anchor such as `#130`. Written questions, answers, statements, and committee agenda documents fail as `not_licensed`.
-- A body over 40,000 UTF-8 bytes returns an `outline`. Read a part with its `section` ID or an RN anchor, then follow `next_section`. Legislative comparison tables keep the existing and proposed wording side by side in one section.
+- An official `/dokument/` URL or path from another result can point to an HTML plenary protocol with a Randnummer (RN) anchor such as `#130` or a pre-XXVIII speech anchor (`#RU_<digits>`, `#R_<digits>_<digits>`). Written questions, answers, statements, and committee agenda documents fail as `not_licensed`.
+- A body over 40,000 UTF-8 bytes returns an `outline`. Read a part with its `section` ID (`rn-*`, `ru-*`, or `section-*`) or a protocol anchor, then follow `next_section`. Legislative comparison tables keep the existing and proposed wording side by side in one section.
 - An eligible PDF returns its URL with `found: true` and `reason: "format_unavailable"` (no PDF text extraction or OCR); a missing or delisted document returns `found: false`
 
 ---
@@ -103,7 +103,7 @@ Parliamentary records of Austria's Nationalrat (`NR`) and Bundesrat (`BR`) from 
 ### `atparl_get_member` <sub>tool</sub>
 
 - `pad` from `atparl_search_members`; returns the public mandate and function history and the published biography, without contact details or disclosures
-- `include_speeches: true` adds a page of the member's plenary speech index (`page`, `limit` up to 100) with sitting URLs for `atparl_get_sitting` and protocol links for `atparl_get_document`; `page` or `limit` without it fails as `invalid_filter`
+- `include_speeches: true` adds a page of the member's plenary speech index (`page`, `limit` up to 100, and optional concurrent Nationalrat `period`) with sitting URLs for `atparl_get_sitting` and protocol links for `atparl_get_document`; `page`, `limit`, or `period` without it fails as `invalid_filter`
 - An unavailable record returns `found: false` with `reason` `not_found` or `delisted`
 
 ---
