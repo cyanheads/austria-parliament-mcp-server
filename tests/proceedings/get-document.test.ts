@@ -108,6 +108,11 @@ it('keeps oversized headerless table rows and their positions together in one se
     ],
   });
   expect(contentText(overview)).toContain('Stenographisches Protokoll');
+  const heading = await runToolContract(getDocument, { url: protocol, section: 'section-1' });
+  expect(heading.structuredContent).toMatchObject({
+    markdown: '# Stenographisches *Protokoll*',
+    next_section: 'section-2',
+  });
   const section = await runToolContract(getDocument, { url: protocol, section: 'section-2' });
   const markdown = `- Column 1 (rows 1–2): Erster Wert · Column 2: ${large}\n- Columns 2–1001: Zweiter Wert`;
   expect(section.structuredContent).toMatchObject({ markdown, next_section: 'rn-130' });
@@ -485,4 +490,385 @@ it.each([
   }
   expect(pull).not.toHaveBeenCalled();
   expect(cancel).toHaveBeenCalledOnce();
+});
+
+it('keeps non-anchored heading splits and strict isLicensedDocumentPath casing unchanged', async () => {
+  const { isLicensedDocumentPath } = await import(
+    '@/services/parliament/proceedings/document-path.js'
+  );
+  expect(isLicensedDocumentPath('/dokument/XXVIII/NRSITZ/32/fnameorig_1740953.html')).toBe(true);
+  expect(isLicensedDocumentPath('/dokument/xxviii/nrsitz/32/fnameorig_1740953.html')).toBe(false);
+  expect(isLicensedDocumentPath('/DOKUMENT/XXVIII/NRSITZ/32/fnameorig_1740953.html')).toBe(false);
+
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : html(
+          `<h1><em>Erster<br>Teil</em></h1><p>${'ä'.repeat(19990)}</p><h2><a href="/person/501">Zweiter<br>Teil</a></h2><p>Inhalt.</p>`,
+        ),
+  );
+  const overview = await runToolContract(getDocument, { url: document });
+  expect(overview.structuredContent).toMatchObject({
+    outline: [
+      { id: 'section-1', label: 'Erster Teil', rn: null },
+      { id: 'section-2', label: 'Zweiter Teil', rn: null },
+    ],
+  });
+  const part1 = await runToolContract(getDocument, { url: document, section: 'section-1' });
+  expect(part1.structuredContent).toMatchObject({
+    markdown: expect.stringMatching(/^# \*Erster Teil\*\n\n/),
+  });
+  const part2 = await runToolContract(getDocument, { url: document, section: 'section-2' });
+  expect(part2.structuredContent).toMatchObject({
+    markdown: `## [Zweiter Teil](<${origin}/person/501>)\n\nInhalt.`,
+  });
+});
+
+it('canonicalizes lowercase document paths before license, delisting, and upstream fetch', async () => {
+  const canonical = '/dokument/XXVIII/NRSITZ/32/fnameorig_1740953.html';
+  const delisted = '/dokument/XXVIII/NRSITZ/63/fnameorig_1740953.html';
+  const request = stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots('/dokument/XXVIII/NRSITZ/63/');
+    expect(url.pathname + url.search + url.hash).toBe(canonical);
+    return html(
+      '<p class="randnummer" id="62" title="Debatte">RN/62</p><p>Redebeitrag im Protokoll.</p>',
+    );
+  });
+
+  const lower = await runToolContract(getDocument, {
+    url: `${origin}/dokument/xxviii/nrsitz/32/fnameorig_1740953.html#62`,
+  });
+  expect(lower.structuredContent).toMatchObject({
+    found: true,
+    url: origin + canonical,
+    section: { id: 'rn-62', rn: '62', url: `${origin}${canonical}#62` },
+    markdown: '### RN/62 Debatte\n\nRedebeitrag im Protokoll.',
+  });
+  expect(contentText(lower)).toContain(origin + canonical);
+  expect(contentText(lower)).toContain('Redebeitrag im Protokoll.');
+
+  const mixed = await runToolContract(getDocument, {
+    url: `${origin}/DOKUMENT/xxviii/nrsitz/32/fnameorig_1740953.html#62`,
+  });
+  expect(mixed.structuredContent).toMatchObject({
+    found: true,
+    url: origin + canonical,
+    section: { id: 'rn-62', rn: '62' },
+  });
+
+  const withdrawn = await runToolContract(getDocument, {
+    url: '/dokument/xxviii/nrsitz/63/fnameorig_1740953.html',
+  });
+  expect(withdrawn.structuredContent).toMatchObject({
+    found: false,
+    reason: 'delisted',
+    url: origin + delisted,
+  });
+  expect(contentText(withdrawn)).toContain('delisted');
+
+  const excluded = await runToolContract(getDocument, {
+    url: '/dokument/xxviii/sn/7/fname_702.html',
+  });
+  expect(excluded.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.Forbidden, data: { reason: 'not_licensed' } },
+  });
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it.each([
+  '/dokument/xxviii/a-vf/1/00938/TO_16964577.html',
+  '/DOKUMENT/br/a-ju-br/1/00114/TO_17040530.pdf',
+])('rejects lowercase committee agenda %s as not_licensed before fetching', async (path) => {
+  const request = stubParliament(() => {
+    throw new Error('Unexpected request');
+  });
+  const result = await runToolContract(getDocument, { url: origin + path });
+  expect(result.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.Forbidden, data: { reason: 'not_licensed' } },
+  });
+  expect(contentText(result)).toContain('Open the committee agenda on Parliament’s website.');
+  expect(request).not.toHaveBeenCalled();
+});
+
+it.each([
+  '/dokument/xxviii/a-ju-br/1/00114/TO_17040530.html',
+  '/dokument/br/a-vf/1/00938/TO_16964577.pdf',
+  '/dokument/xxviii/a-vf/1/00938/to_16964577.html',
+])('still rejects malformed lowercase committee agenda %s as invalid_identifier', async (url) => {
+  const request = stubParliament(() => {
+    throw new Error('Unexpected request');
+  });
+  const result = await runToolContract(getDocument, { url });
+  expect(result.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.ValidationError, data: { reason: 'invalid_identifier' } },
+  });
+  expect(request).not.toHaveBeenCalled();
+});
+
+it('allows SEITE_<digits>.html sitting pages while preserving filename case', async () => {
+  const seite = '/dokument/XXIII/NRSITZ/72/SEITE_0102.html';
+  const lowerFilename = '/dokument/XXIII/NRSITZ/72/seite_0102.html';
+  const request = stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    if (url.pathname === seite) return html('<p>Seite 102 des Stenographischen Protokolls.</p>');
+    expect(url.pathname).toBe(lowerFilename);
+    return new Response(null, { status: 404 });
+  });
+  const ok = await runToolContract(getDocument, {
+    url: '/dokument/xxiii/nrsitz/72/SEITE_0102.html',
+  });
+  expect(ok.structuredContent).toMatchObject({
+    found: true,
+    url: origin + seite,
+    markdown: 'Seite 102 des Stenographischen Protokolls.',
+  });
+  expect(contentText(ok)).toContain('Seite 102 des Stenographischen Protokolls.');
+
+  const missing = await runToolContract(getDocument, { url: lowerFilename });
+  expect(missing.structuredContent).toMatchObject({
+    found: false,
+    reason: 'not_found',
+    url: origin + lowerFilename,
+  });
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('indexes and resolves #RU_ and #R_ speech anchors across pre-XXVIII protocol shapes', async () => {
+  const oldProtocol = '/dokument/XXVII/NRSITZ/249/fnameorig_1660279.html';
+  const filler = 'ä'.repeat(20005);
+  // Verbatim Parliament HTML patterns from XXVII/NRSITZ/249, XXVI/NRSITZ/88, and XXV/NRSITZ/100.
+  const body = `
+    <p class="RB"><a name="RU_315527">16.28<span style="display:none">.50</span></a></p>
+    <p class="StandardRB"><a name="R_315527_4"><b><span style="display:none"><!--x--></span>Abgeordneter </b></a><b><a href="/WWER/PAD_51571/index.shtml">Mag.&nbsp;Harald&nbsp;Stefan</a></b> (FPÖ)<span style="display:none"><!--x--></span>: Sehr geehrter Herr Präsident!</p>
+    <div class="WordSection216">
+      <p class="RB"><a name="RU_315541"></a></p><a name="RU_315541">\n</a><a name="Seite_0397.html"></a><hr><span class="threecol textleft">Nationalrat, XXVII.GP</span><hr>
+      <p class="RB">17.22<span style="display:none">.06</span></p>
+      <p class="StandardRB"><a name="R_315541_3"><b><span style="display:none"><!--x--></span>Abgeordnete </b></a><b><a href="/WWER/PAD_83059/index.shtml">Mag.&nbsp;Michaela&nbsp;Steinacker</a></b> (ÖVP)<span style="display:none"><!--x--></span>: Frau Präsidentin!</p>
+      <h2>Zwischenüberschrift in Rede</h2>
+      <p>Weiterer Absatz der Rede.</p>
+    </div>
+    <p class="MsoNormal"><b>Präsidentin <a href="/WWER/PAD_00145/index.shtml">Doris&nbsp;Bures</a>:</b> Zu Wort gemeldet ist Herr Abgeordneter Markus Vogl.&nbsp;– Bitte.<a name="RU_207212"> </a></p>
+    <p class="StandardRB"><a name="R_207212_9"><b><span lang="DE" style="display:none"><!--x--></span></b></a><b><span lang="DE">Abgeordneter <a href="/WWER/PAD_83116/index.shtml">Ing.&nbsp;Markus&nbsp;Vogl</a></span></b> (SPÖ): Sehr geehrte Frau Präsidentin!</p>
+    <p class="RB"><a name="RU_146559"><span style="display:none">&nbsp;</span></a></p>
+    <p class="StandardRB"><a name="R_146559_2"><b><span lang="DE" style="display:none"><!--x--></span></b></a><b><span lang="DE">Abgeordneter <a href="/WWER/PAD_16234/index.shtml">Johann&nbsp;Höfinger</a></span></b> (ÖVP): Hohes Haus!</p>
+    <p style="display:none"><a name="RU_999001">HiddenTextLeak</a></p>
+    <p><a name="R_999001_1">Schriftliche Anfrage 3000/J</a>: ExcludedQuestionSubject</p>
+    <p>Sichtbarer Absatz ohne Rednerlabel.</p>
+    <p class="RB"><a name="RU_999002"></a></p>
+    <p>${filler} Ende.</p>
+    <p class="RB"><a name="RU_999003"></a></p>
+  `;
+  const request = stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(url.pathname + url.search + url.hash).toBe(oldProtocol);
+    return html(body);
+  });
+
+  const overview = await runToolContract(getDocument, { url: oldProtocol });
+  expect(overview.structuredContent).toMatchObject({
+    found: true,
+    outline: [
+      {
+        id: 'ru-315527',
+        label: 'Abgeordneter Mag. Harald Stefan (FPÖ)',
+        rn: null,
+        url: `${origin}${oldProtocol}#RU_315527`,
+      },
+      {
+        id: 'ru-315541',
+        label: 'Abgeordnete Mag. Michaela Steinacker (ÖVP)',
+        rn: null,
+        url: `${origin}${oldProtocol}#RU_315541`,
+      },
+      {
+        id: 'ru-207212',
+        label: 'Abgeordneter Ing. Markus Vogl (SPÖ)',
+        rn: null,
+        url: `${origin}${oldProtocol}#RU_207212`,
+      },
+      {
+        id: 'ru-146559',
+        label: 'Abgeordneter Johann Höfinger (ÖVP)',
+        rn: null,
+        url: `${origin}${oldProtocol}#RU_146559`,
+      },
+      {
+        id: 'ru-999001',
+        label: 'RU_999001',
+        rn: null,
+        url: `${origin}${oldProtocol}#RU_999001`,
+      },
+      {
+        id: 'ru-999002',
+        label: 'RU_999002',
+        rn: null,
+        url: `${origin}${oldProtocol}#RU_999002`,
+      },
+      {
+        id: 'section-7',
+        label: 'Section 7',
+        rn: null,
+        url: origin + oldProtocol,
+      },
+      {
+        id: 'ru-999003',
+        label: 'RU_999003',
+        rn: null,
+        url: `${origin}${oldProtocol}#RU_999003`,
+      },
+    ],
+  });
+  expect(contentText(overview)).toContain('Abgeordneter Mag. Harald Stefan (FPÖ)');
+  expect(contentText(overview)).not.toMatch(/HiddenTextLeak|ExcludedQuestionSubject|3000\/J/);
+
+  // Resolve by #RU_, #R_, lowercase path + #RU_, and matching section ID
+  for (const input of [
+    { url: `${oldProtocol}#RU_315541` },
+    { url: `${oldProtocol}#R_315541_3` },
+    { url: `${oldProtocol}#R_315541_3`, section: 'ru-315541' },
+    { url: '/dokument/xxvii/nrsitz/249/fnameorig_1660279.html#RU_315541', section: 'ru-315541' },
+    { url: oldProtocol, section: 'ru-315541' },
+  ]) {
+    const selected = await runToolContract(getDocument, input);
+    expect(selected.structuredContent).toMatchObject({
+      found: true,
+      url: origin + oldProtocol,
+      section: {
+        id: 'ru-315541',
+        label: 'Abgeordnete Mag. Michaela Steinacker (ÖVP)',
+        rn: null,
+        url: `${origin}${oldProtocol}#RU_315541`,
+      },
+      markdown: expect.stringContaining('## Zwischenüberschrift in Rede'),
+      next_section: 'ru-207212',
+    });
+    expect(selected.structuredContent).toMatchObject({
+      markdown: expect.stringContaining('Doris Bures'),
+    });
+    expect(contentText(selected)).toContain('Mag. Michaela Steinacker');
+  }
+
+  // Chair text before end-of-paragraph RU_207212 stayed in ru-315541, not ru-207212
+  const vogl = await runToolContract(getDocument, { url: `${oldProtocol}#RU_207212` });
+  expect(vogl.structuredContent).toMatchObject({
+    markdown: expect.stringContaining('Ing. Markus Vogl'),
+  });
+  expect(vogl.structuredContent).toMatchObject({
+    markdown: expect.not.stringContaining('Doris Bures'),
+  });
+
+  // Restricted/hidden anchor fallback
+  const fallback = await runToolContract(getDocument, { url: `${oldProtocol}#RU_999001` });
+  expect(fallback.structuredContent).toMatchObject({
+    section: { id: 'ru-999001', label: 'RU_999001', rn: null },
+    markdown: 'Sichtbarer Absatz ohne Rednerlabel.',
+  });
+  expect(contentText(fallback)).not.toMatch(/HiddenTextLeak|ExcludedQuestionSubject|3000\/J/);
+
+  // Absent speech ID -> unknown_section
+  for (const input of [
+    { url: `${oldProtocol}#RU_404404` },
+    { url: `${oldProtocol}#R_404404_1` },
+    { url: oldProtocol, section: 'ru-404404' },
+  ]) {
+    const absent = await runToolContract(getDocument, input);
+    expect(absent.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.ValidationError, data: { reason: 'unknown_section' } },
+    });
+  }
+
+  // Selector mismatch and non-protocol URL -> invalid_identifier (before any new fetch)
+  for (const input of [
+    { url: `${oldProtocol}#RU_315527`, section: 'ru-315541' },
+    { url: `${oldProtocol}#R_315541_3`, section: 'rn-130' },
+    { url: `${document}#RU_315527` },
+    { url: `${document}#R_315541_3` },
+    { url: '/dokument/XXVII/NRSITZ/249/imfname_1660279.pdf#RU_315527' },
+  ]) {
+    const bad = await runToolContract(getDocument, input);
+    expect(bad.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.ValidationError, data: { reason: 'invalid_identifier' } },
+    });
+  }
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('keeps non-RN headings inside open RN sections and renders <br> headings on one ATX line', async () => {
+  const sitting35 = '/dokument/XXVIII/NRSITZ/35/fnameorig_1761395.html';
+  const filler = 'ä'.repeat(19995);
+  // Verbatim Parliament HTML snippets from XXVIII/NRSITZ/35/fnameorig_1761395.html
+  const body = `
+    <h1>Stenographisches<br>Protokoll</h1>
+    <p class="_IV_Überschrift_1">35. Sitzung des Nationalrates der Republik Österreich&nbsp;<br>XXVIII. Gesetzgebungsperiode<br>Mittwoch, 9. Juli 2025</p>
+    <p>${filler}</p>
+    <p class="randnummer" id="4" title="Präsidium">RN/4</p>
+    <h1>Präsidium</h1>
+    <p>&nbsp;</p>
+    <p class="randnummer-placeholder-value randnummer" id="4.1" title="Präsidium">RN/4.1</p>
+    <p class="_ZM">Vertretung von Mitgliedern der Bundesregierung</p>
+    <p class="randnummer-placeholder-value randnummer" id="62.3" title="Abstimmung">RN/62.3</p>
+    <h2>Sitzungsunterbrechung von 14.07 Uhr bis 14.12 Uhr</h2>
+    <p><i>(Die zuständigen Bediensteten nehmen die Stimmenzählung vor.)</i></p>
+    <h2>Fortsetzung der Abstimmung, Ergebnis der namentlichen Abstimmung</h2>
+    <p><strong>Präsidentin </strong><a target="_blank" href="https://www.parlament.gv.at/person/145" rel="noreferrer noopener"><span class="generated"><strong>Doris Bures</strong></span></a><strong>:</strong> Meine sehr geehrten Damen und Herren, ich nehme die unterbrochene Sitzung wieder auf und gebe das Abstimmungsergebnis bekannt:&nbsp;</p>
+    <p>Abgegebene Stimmen: <strong>176;</strong> davon <strong>„Ja“</strong>-Stimmen: <strong>105,</strong> <strong>„Nein“</strong>-Stimmen: <strong>71.</strong>&nbsp;</p>
+    <p>Der Gesetzentwurf in 164 der Beilagen ist somit in dritter Lesung <strong>mehrheitlich angenommen.</strong>&nbsp;</p>
+    <p class="randnummer-placeholder-value randnummer" id="62.4" title="Abstimmung">RN/62.4</p>
+    <p><i>Mit „Ja“ stimmten die Abgeordneten:</i></p>
+  `;
+  stubParliament((url) => (url.pathname === '/robots.txt' ? robots() : html(body)));
+
+  const overview = await runToolContract(getDocument, { url: sitting35 });
+  expect(overview.structuredContent).toMatchObject({
+    outline: [
+      { id: 'section-1', label: 'Stenographisches Protokoll', rn: null },
+      {
+        id: 'section-2',
+        label:
+          '35. Sitzung des Nationalrates der Republik Österreich XXVIII. Gesetzgebungsperiode Mittwoch, 9. Juli 2025',
+        rn: null,
+      },
+      { id: 'section-3', label: 'Section 3', rn: null },
+      { id: 'rn-4', label: 'RN/4 Präsidium', rn: '4' },
+      { id: 'rn-4.1', label: 'RN/4.1 Präsidium', rn: '4.1' },
+      { id: 'rn-62.3', label: 'RN/62.3 Abstimmung', rn: '62.3', size_bytes: 614 },
+      { id: 'rn-62.4', label: 'RN/62.4 Abstimmung', rn: '62.4' },
+    ],
+  });
+
+  const s1 = await runToolContract(getDocument, { url: sitting35, section: 'section-1' });
+  expect(s1.structuredContent).toMatchObject({ markdown: '# Stenographisches Protokoll' });
+  expect(contentText(s1)).toContain('# Stenographisches Protokoll');
+
+  const s2 = await runToolContract(getDocument, { url: sitting35, section: 'section-2' });
+  expect(s2.structuredContent).toMatchObject({
+    markdown:
+      '## 35\\. Sitzung des Nationalrates der Republik Österreich XXVIII. Gesetzgebungsperiode Mittwoch, 9. Juli 2025',
+  });
+  expect(contentText(s2)).toContain(
+    '## 35\\. Sitzung des Nationalrates der Republik Österreich XXVIII. Gesetzgebungsperiode Mittwoch, 9. Juli 2025',
+  );
+
+  const rn4 = await runToolContract(getDocument, { url: `${sitting35}#4` });
+  expect(rn4.structuredContent).toMatchObject({
+    section: { id: 'rn-4', rn: '4' },
+    next_section: 'rn-4.1',
+    markdown: '### RN/4 Präsidium\n\n# Präsidium',
+  });
+
+  const rn623 = await runToolContract(getDocument, { url: `${sitting35}#62.3` });
+  expect(rn623.structuredContent).toMatchObject({
+    section: { id: 'rn-62.3', rn: '62.3', size_bytes: 614 },
+    next_section: 'rn-62.4',
+    markdown: expect.stringContaining('## Sitzungsunterbrechung von 14.07 Uhr bis 14.12 Uhr'),
+  });
+  expect(rn623.structuredContent).toMatchObject({
+    markdown: expect.stringContaining(
+      '## Fortsetzung der Abstimmung, Ergebnis der namentlichen Abstimmung',
+    ),
+  });
+  expect(rn623.structuredContent).toMatchObject({
+    markdown: expect.stringContaining('**176;**'),
+  });
+  expect(contentText(rn623)).toContain('mehrheitlich angenommen.');
 });

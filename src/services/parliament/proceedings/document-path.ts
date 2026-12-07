@@ -14,12 +14,27 @@ for (const family of itemTypes) {
 const documentPattern =
   /^\/dokument\/([IVX]+|BR|BR1RP)\/([A-Z0-9-]+)\/([1-9]\d*)\/([A-Za-z0-9_-]+\.(?:html?|pdf))$/iu;
 const committeeAgendaPattern =
-  /^\/dokument\/(?:[IVX]+\/A-[A-Z0-9]+|BR\/A-[A-Z0-9]+-BR)\/[1-9]\d*\/\d+\/TO_\d+\.(?:html|pdf)$/u;
+  /^\/dokument\/([IVX]+|BR)\/([A-Z0-9-]+)\/[1-9]\d*\/\d+\/(TO_\d+\.(?:html|pdf))$/iu;
+const rnAnchorPattern = /(?:#(?:RN\/)?|\/RN\/)(\d+(?:\.\d+)?)$/u;
+const speechAnchorPattern = /#(?:RU_(\d+)|R_(\d+)_\d+)$/u;
 const standardFile = /^(?:fname(?:orig)?|imfname)_\d+\.(?:html?|pdf)$/iu;
-const sittingFile = /^(?:(?:A_-_\d{2}_\d{2}_\d{2}_|TO_)\d+\.(?:html?|pdf)|Antragsliste\.pdf)$/iu;
+const sittingFile =
+  /^(?:(?:A_-_\d{2}_\d{2}_\d{2}_|TO_)\d+\.(?:html?|pdf)|SEITE_\d+\.html?|Antragsliste\.pdf)$/iu;
+
+function isCommitteeAgendaPath(path: string): boolean {
+  const match = committeeAgendaPattern.exec(path);
+  if (!match) return false;
+  const [, rawPeriod, rawFamily, filename] = match;
+  if (!rawPeriod || !rawFamily || !filename) return false;
+  if (!/^TO_\d+\.(?:html|pdf)$/u.test(filename)) return false;
+  const period = rawPeriod.toUpperCase();
+  const family = rawFamily.toUpperCase();
+  return period === 'BR' ? /^A-[A-Z0-9]+-BR$/u.test(family) : /^A-[A-Z0-9]+$/u.test(family);
+}
 
 /** Permit only known family and filename combinations before fetching or following redirects. */
 export function isLicensedDocumentPath(path: string): boolean {
+  if (!path.startsWith('/dokument/')) return false;
   const match = documentPattern.exec(path);
   if (!match) return false;
   const [, period, family, , filename] = match;
@@ -34,12 +49,14 @@ export function isLicensedDocumentPath(path: string): boolean {
   );
 }
 
-/** Normalize a full-protocol RN fragment or RN path suffix without sending it upstream. */
+/** Normalize a document path and optional plenary protocol anchor without sending the anchor upstream. */
 export function documentPath(value: string) {
   const supplied = officialPath(value);
-  const rn = /(?:#(?:RN\/)?|\/RN\/)(\d+(?:\.\d+)?)$/u.exec(supplied);
-  const path = rn ? supplied.slice(0, rn.index) : supplied;
-  if (!rn && committeeAgendaPattern.test(path)) {
+  const rn = rnAnchorPattern.exec(supplied);
+  const speech = rn ? null : speechAnchorPattern.exec(supplied);
+  const anchor = rn ?? speech;
+  const rawPath = anchor ? supplied.slice(0, anchor.index) : supplied;
+  if (!anchor && isCommitteeAgendaPath(rawPath)) {
     throw forbidden(
       'Open the committee agenda on Parliament’s website. The agenda is outside the document allowlist.',
       {
@@ -47,22 +64,25 @@ export function documentPath(value: string) {
       },
     );
   }
-  if (!documentPattern.test(path)) {
+  const match = documentPattern.exec(rawPath);
+  const [, rawPeriod, rawFamily, number, filename] = match ?? [];
+  if (!rawPeriod || !rawFamily || !number || !filename) {
     throw validationError(
-      'Use an official /dokument/ URL with an HTML or PDF filename and optional RN anchor.',
+      'Use an official /dokument/ URL with an HTML or PDF filename and optional protocol anchor.',
       { reason: 'invalid_identifier' },
     );
   }
+  const path = `/dokument/${rawPeriod.toUpperCase()}/${rawFamily.toUpperCase()}/${number}/${filename}`;
   if (!isLicensedDocumentPath(path)) {
     throw forbidden(
       'Select a licensed parliamentary document. Written questions, answers, and statements are excluded.',
       { reason: 'not_licensed' },
     );
   }
-  if (rn && !/\/(?:NRSITZ|BRSITZ)\/.*\.html?$/iu.test(path)) {
-    throw validationError('RN selectors require an HTML plenary protocol.', {
+  if (anchor && !/\/(?:NRSITZ|BRSITZ)\/.*\.html?$/iu.test(path)) {
+    throw validationError('Protocol anchors require an HTML plenary protocol.', {
       reason: 'invalid_identifier',
     });
   }
-  return { path, rn: rn?.[1] ?? null };
+  return { path, rn: rn?.[1] ?? null, ru: speech?.[1] ?? speech?.[2] ?? null };
 }

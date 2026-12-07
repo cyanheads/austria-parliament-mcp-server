@@ -39,11 +39,17 @@ function safeHref(href: string, url: string, policy: Delistings) {
 
 const headingSelector = 'h1,h2,h3,h4,h5,h6,p[class*="Überschrift"]';
 const restrictedBlock = 'p,li,tr,dt,dd,h1,h2,h3,h4,h5,h6,caption,figcaption,pre';
+const ruAnchorPattern = /^RU_(\d+)$/u;
+const rAnchorPattern = /^R_(\d+)_\d+$/u;
+const inlineAnchorTag = /^(?:a|span|b|em|i|strong|small|sub|sup|u|mark|abbr|cite|code|s)$/u;
+
+type InlineMode = 'block' | 'cell' | 'heading';
 
 interface MarkdownBlock {
   label?: string | undefined;
   plainText?: string | undefined;
   rn?: string | undefined;
+  ru?: string | undefined;
   text: string;
 }
 
@@ -59,7 +65,25 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
     .filter((_, node) =>
       /(?:display\s*:\s*none|visibility\s*:\s*hidden)/iu.test($(node).attr('style') ?? ''),
     )
-    .remove();
+    .each((_, node) => {
+      const element = $(node);
+      const anchors = element.is('a[name]')
+        ? [element.attr('name')]
+        : element
+            .find('a[name]')
+            .toArray()
+            .map((child) => $(child).attr('name'));
+      const speeches = [
+        ...new Set(
+          anchors.filter((name): name is string => Boolean(name && ruAnchorPattern.test(name))),
+        ),
+      ];
+      if (speeches.length) {
+        element.replaceWith(speeches.map((name) => `<a name="${name}"></a>`).join(''));
+      } else {
+        element.remove();
+      }
+    });
   $('[id],[class]')
     .filter((_, node) => {
       const values = [$(node).attr('id'), $(node).attr('class')].join(' ');
@@ -85,7 +109,33 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
     .filter((_, node) => containsRestrictedLabel($(node).text()))
     .remove();
 
-  function inline(node: AnyNode, inCell = false): string {
+  const ruLabels = new Map<string, string>();
+  const speechAnchorNodes = new Map<AnyNode, string>();
+  $('a[name]').each((_, node) => {
+    const name = $(node).attr('name') ?? '';
+    const ruMatch = ruAnchorPattern.exec(name);
+    const rMatch = ruMatch ? null : rAnchorPattern.exec(name);
+    const id = ruMatch?.[1] ?? rMatch?.[1];
+    if (!id) return;
+    if (rMatch?.[1] && !ruLabels.has(id)) {
+      const text = $(node).parent().text().replace(/\s+/gu, ' ').trim();
+      const colon = text.indexOf(':');
+      if (colon > 0 && colon <= 250) {
+        const candidate = text.slice(0, colon).trim();
+        if (candidate && !containsRestrictedLabel(candidate)) ruLabels.set(id, candidate);
+      }
+    }
+    let current = $(node);
+    while (current.length) {
+      const tag = current.prop('tagName')?.toLowerCase();
+      if (!tag || !inlineAnchorTag.test(tag)) break;
+      const raw = current[0];
+      if (raw && !speechAnchorNodes.has(raw)) speechAnchorNodes.set(raw, id);
+      current = current.parent();
+    }
+  });
+
+  function inline(node: AnyNode, mode: InlineMode = 'block'): string {
     if (node.type === 'text') {
       const text = node.data.replace(/\s+/gu, ' ');
       const trimmed = text.trim();
@@ -99,9 +149,10 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
     const element = $(node);
     const name = element.prop('tagName')?.toLowerCase();
     if (!name) return '';
-    if (name === 'br') return inCell ? '<br>' : '  \n';
+    if (name === 'br') return mode === 'cell' ? '<br>' : mode === 'heading' ? ' ' : '  \n';
+    const inCell = mode === 'cell';
     if (inCell && name === 'table') return renderDocumentTable($, element, cellText, true);
-    const children = renderInline(element.contents().toArray(), inCell);
+    const children = renderInline(element.contents().toArray(), mode);
     if (name === 'a') {
       const href = element.attr('href');
       const link = href ? safeHref(href, url, policy) : null;
@@ -112,7 +163,15 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
           .replaceAll('|', '\\|')
           .replace(/^\[\]/u, () => `[${label}]`);
       }
-      return markdownLink(element.text().replace(/\s+/gu, ' ').trim() || link, link);
+      let linkText: string;
+      if (mode === 'heading' && element.find('br').length) {
+        const copy = element.clone();
+        copy.find('br').replaceWith(' ');
+        linkText = copy.text();
+      } else {
+        linkText = element.text();
+      }
+      return markdownLink(linkText.replace(/\s+/gu, ' ').trim() || link, link);
     }
     const trimmed = children.trim();
     if (!trimmed) return children;
@@ -126,35 +185,85 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
     return formatted ? children.replace(trimmed, () => formatted) : children;
   }
 
-  function renderInline(nodes: AnyNode[], inCell = false): string {
-    return nodes.map((node) => inline(node, inCell)).join('');
+  function renderInline(nodes: AnyNode[], mode: InlineMode = 'block'): string {
+    return nodes.map((node) => inline(node, mode)).join('');
   }
 
   function cellText(cell: Cheerio<AnyNode>) {
-    return renderInline(cell.contents().toArray(), true)
+    return renderInline(cell.contents().toArray(), 'cell')
       .trim()
       .replace(/ *\n */gu, '<br>');
   }
 
   const blocks: MarkdownBlock[] = [];
-  function add(text: string, navigation?: { label: string; rn?: string }) {
-    if (text.trim()) blocks.push({ text: text.trim(), ...navigation });
+  const seenRu = new Set<string>();
+  let pendingRu: { id: string; label: string } | null = null;
+
+  function flushPendingRu() {
+    if (!pendingRu) return;
+    const { id, label } = pendingRu;
+    pendingRu = null;
+    blocks.push({ text: escapeMarkdownInline(label), label, ru: id });
   }
 
-  function addInline(nodes: AnyNode[]) {
-    if (nodes.every((node) => node.type === 'text')) {
-      const plainText = nodes
+  function markRu(id: string) {
+    if (seenRu.has(id)) return;
+    flushPendingRu();
+    seenRu.add(id);
+    pendingRu = { id, label: ruLabels.get(id) ?? `RU_${id}` };
+  }
+
+  function add(text: string, navigation?: { label?: string; plainText?: string; rn?: string }) {
+    const trimmed = text.trim();
+    if (!trimmed) return;
+    if (navigation?.rn) {
+      flushPendingRu();
+      blocks.push({ text: trimmed, ...navigation });
+      return;
+    }
+    if (pendingRu) {
+      const { id, label } = pendingRu;
+      pendingRu = null;
+      blocks.push({
+        text: trimmed,
+        plainText: navigation?.plainText,
+        label,
+        ru: id,
+      });
+      return;
+    }
+    blocks.push({ text: trimmed, ...navigation });
+  }
+
+  function emitInlineSegment(segment: AnyNode[]) {
+    if (!segment.length) return;
+    if (segment.every((node) => node.type === 'text')) {
+      const plainText = segment
         .map((node) => node.data)
         .join('')
         .replace(/\s+/gu, ' ')
         .trim();
       if (plainText && !containsRestrictedLabel(plainText))
-        blocks.push({ text: escapeMarkdownInline(plainText), plainText });
+        add(escapeMarkdownInline(plainText), { plainText });
       return;
     }
-    if (!containsRestrictedLabel(nodes.map((node) => $(node).text()).join(''))) {
-      add(renderInline(nodes));
+    add(renderInline(segment));
+  }
+
+  function addInline(nodes: AnyNode[]) {
+    if (!nodes.length) return;
+    if (containsRestrictedLabel(nodes.map((node) => $(node).text()).join(''))) return;
+    let segment: AnyNode[] = [];
+    for (const node of nodes) {
+      const anchorId = speechAnchorNodes.get(node);
+      if (anchorId && !seenRu.has(anchorId)) {
+        emitInlineSegment(segment);
+        segment = [];
+        markRu(anchorId);
+      }
+      segment.push(node);
     }
+    emitInlineSegment(segment);
   }
 
   function walk(parent: Cheerio<AnyNode>) {
@@ -162,10 +271,7 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
     for (const node of parent.contents()) {
       const element = $(node);
       const name = element.prop('tagName')?.toLowerCase();
-      if (
-        !name ||
-        /^(?:a|span|b|em|i|strong|small|sub|sup|br|u|mark|abbr|cite|code|s)$/u.test(name)
-      ) {
+      if (!name || name === 'br' || inlineAnchorTag.test(name)) {
         pending.push(node);
         continue;
       }
@@ -182,10 +288,10 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
         heading.find('br').replaceWith(' ');
         const label = heading.text().replace(/\s+/gu, ' ').trim();
         const level = /^h[1-6]$/u.test(name) ? Number(name[1]) : 2;
-        if (label)
-          add(`${'#'.repeat(level)} ${renderInline(element.contents().toArray()).trim()}`, {
-            label,
-          });
+        const rendered = renderInline(element.contents().toArray(), 'heading')
+          .replace(/\s+/gu, ' ')
+          .trim();
+        if (label && rendered) add(`${'#'.repeat(level)} ${rendered}`, { label });
       } else if (name === 'hr') {
         add('---');
       } else if (name === 'p' || name === 'dt' || name === 'dd' || name === 'figcaption') {
@@ -213,6 +319,7 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
     addInline(pending);
   }
   walk($('body'));
+  flushPendingRu();
   if (!blocks.length) upstreamContract('Parliament returned no readable document body.');
   return blocks;
 }
@@ -248,10 +355,10 @@ export function documentSections(blocks: MarkdownBlock[], url: string): Section[
     if (!head) return;
     const markdown = section.map(({ text }) => text).join('\n\n');
     sections.push({
-      id: head.rn ? `rn-${head.rn}` : `section-${sections.length + 1}`,
+      id: head.rn ? `rn-${head.rn}` : head.ru ? `ru-${head.ru}` : `section-${sections.length + 1}`,
       label: head.label || `Section ${sections.length + 1}`,
       rn: head.rn ?? null,
-      url: head.rn ? `${url}#${head.rn}` : url,
+      url: head.rn ? `${url}#${head.rn}` : head.ru ? `${url}#RU_${head.ru}` : url,
       size_bytes: markdownSize(markdown),
       markdown,
     });
@@ -260,7 +367,10 @@ export function documentSections(blocks: MarkdownBlock[], url: string): Section[
   }
   for (const block of blocks) {
     const size = markdownSize(block.text);
-    if (block.label || sectionBytes + 2 + size > DOCUMENT_MAX_BYTES) flush();
+    const isAnchored = Boolean(block.rn || block.ru);
+    const inAnchoredSection = Boolean(section[0]?.rn || section[0]?.ru);
+    const startsSection = isAnchored || (Boolean(block.label) && !inAnchoredSection);
+    if (startsSection || sectionBytes + 2 + size > DOCUMENT_MAX_BYTES) flush();
     if (size <= DOCUMENT_MAX_BYTES || block.plainText === undefined) {
       sectionBytes += (section.length ? 2 : 0) + size;
       section.push(block);
@@ -269,10 +379,15 @@ export function documentSections(blocks: MarkdownBlock[], url: string): Section[
     // Re-escape the original text at each new Markdown paragraph boundary.
     let plain = '';
     let bytes = 0;
+    let firstChunkMeta: Pick<MarkdownBlock, 'label' | 'rn' | 'ru'> | undefined =
+      block.label || block.rn || block.ru
+        ? { label: block.label, rn: block.rn, ru: block.ru }
+        : undefined;
     function appendPlain() {
       for (const text of escapedChunks(plain)) {
         flush();
-        section.push({ text });
+        section.push(firstChunkMeta ? { text, ...firstChunkMeta } : { text });
+        firstChunkMeta = undefined;
         sectionBytes = markdownSize(text);
       }
     }

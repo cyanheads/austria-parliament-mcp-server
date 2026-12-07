@@ -16,12 +16,16 @@ import { getSource } from '../../../services/parliament/source.js';
 const sectionSchema = z
   .object({
     id: z.string().describe('Section selector for atparl_get_document.'),
-    label: z.string().describe('Heading, RN label, or positional label.'),
+    label: z.string().describe('Heading, RN or speech label, or positional label.'),
     rn: z
       .string()
       .nullable()
-      .describe('Randnummer identifier when the section begins at a protocol anchor.'),
-    url: z.string().describe('Document URL, including the source anchor for an RN section.'),
+      .describe(
+        'Randnummer identifier when the section begins at an RN protocol anchor, or null otherwise.',
+      ),
+    url: z
+      .string()
+      .describe('Document URL, including the source anchor for an RN or speech section.'),
     size_bytes: z
       .number()
       .int()
@@ -33,16 +37,16 @@ const sectionSchema = z
 /** Read an eligible document, or return navigable section selectors for a long body. */
 export const getDocument = tool('atparl_get_document', {
   description:
-    'Read eligible Austrian parliamentary HTML documents as Markdown or confirm that a PDF exists. For long documents, choose a section from the returned outline or use a Randnummer (RN) anchor to read a plenary protocol section.',
+    'Read eligible Austrian parliamentary HTML documents as Markdown or confirm that a PDF exists. For long documents, choose a section from the returned outline or use a Randnummer (RN) or speech (#RU_ / #R_) anchor to read a plenary protocol section.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({
     url: z
       .string()
       .describe(
-        'Official Parliament document URL or /dokument/ path from another tool. An HTML plenary protocol may include an RN anchor such as #130.',
+        'Official Parliament document URL or /dokument/ path from another tool. An HTML plenary protocol may include an RN anchor (such as #130) or a speech anchor (such as #RU_315527 or #R_315541_3).',
       ),
     section: blankAsUnset(z.string()).describe(
-      'Section ID from outline or next_section. If url has an RN anchor, the supplied section must match it.',
+      'Section ID from outline or next_section (such as rn-130, ru-315527, or section-1). If url has a protocol anchor, the supplied section must match it.',
     ),
   }),
   output: z.object({
@@ -96,7 +100,7 @@ export const getDocument = tool('atparl_get_document', {
     {
       reason: 'unknown_section',
       code: JsonRpcErrorCode.ValidationError,
-      when: 'The section or RN selector is absent.',
+      when: 'The section or protocol anchor selector is absent.',
       recovery: 'Call without a selector and use an ID from the outline.',
     },
     {
@@ -108,11 +112,12 @@ export const getDocument = tool('atparl_get_document', {
     },
   ],
   async handler(input, ctx) {
-    const { path, rn } = documentPath(input.url);
-    if (rn && input.section !== undefined && input.section !== `rn-${rn}`) {
+    const { path, rn, ru } = documentPath(input.url);
+    const anchorSection = rn ? `rn-${rn}` : ru ? `ru-${ru}` : null;
+    if (anchorSection && input.section !== undefined && input.section !== anchorSection) {
       throw ctx.fail(
         'invalid_identifier',
-        'The RN anchor and section ID must select the same section.',
+        'The protocol anchor and section ID must select the same section.',
       );
     }
     const url = ORIGIN + path;
@@ -141,7 +146,7 @@ export const getDocument = tool('atparl_get_document', {
     const markdown = blocks.map(({ text }) => text).join('\n\n');
     const size_bytes = markdownSize(markdown);
     const markdownSource = { url, credit: `${source.credit} (converted to Markdown)` };
-    const selected = input.section ?? (rn ? `rn-${rn}` : null);
+    const selected = input.section ?? anchorSection;
     if (!selected && size_bytes <= DOCUMENT_MAX_BYTES)
       return { url, source: markdownSource, found: true, markdown, size_bytes };
     const sections = documentSections(blocks, url);
