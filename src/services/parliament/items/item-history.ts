@@ -184,8 +184,14 @@ function speeches(
   });
 }
 
+const unsupportedSharedSubtypes: ReadonlyMap<string, ReadonlySet<string>> = new Map([
+  ['BR/I-BR', new Set(['APNR-BR'])],
+  ['NR/I', new Set(['RVS', 'EBR', 'VOLKBG', 'GABR', 'GABR13', 'RVEU', 'RVVB'])],
+]);
+
 function linkKind(path: string): ItemStage['links'][number]['kind'] {
-  if (/^\/(?:gegenstand|sitzung)\/[^/]+\/(?:NRSITZ|BRSITZ)\//.test(path)) return 'sitting';
+  if (/^\/(?:gegenstand|sitzung|sitzunghis)\/[^/]+\/(?:NRSITZ|BRSITZ)\//.test(path))
+    return 'sitting';
   if (path.startsWith('/ausschuss/')) return 'committee';
   if (path.startsWith('/person/')) return 'person';
   if (path.startsWith('/dokument/')) return 'document';
@@ -634,6 +640,15 @@ export async function getItemHistory(
     !content.zitation.startsWith(`${selected.citation} und Zu `)
   )
     return { found: false, reason: 'not_found', url, citation: selected.citation };
+  const chamber: Chamber = content.gp_code === 'BR' ? 'BR' : 'NR';
+  if (unsupportedSharedSubtypes.get(`${chamber}/${content.ityp}`)?.has(content.doktyp))
+    return {
+      found: false,
+      reason: 'unsupported_family',
+      family: content.doktyp,
+      citation: content.zitation,
+      url,
+    };
   return {
     found: true,
     url,

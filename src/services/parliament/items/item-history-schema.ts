@@ -320,6 +320,9 @@ const historySections = z.object({
         .object({
           phase: z.number().int().nullable().describe('Phase ID, when applicable.'),
           chamber,
+          date: nullableDate.describe(
+            'Austrian calendar date of the voting stage, when published.',
+          ),
           reading: z.number().int().nullable().describe('Explicitly identified reading number.'),
           decision: nullableText.describe('Published procedural decision description.'),
           outcome: nullableText.describe('Published outcome token, when identified.'),
@@ -367,7 +370,10 @@ export const itemHistoryOutput = z.object({
     .optional()
     .describe('Outcome when a history is unavailable.'),
   url: nullableText.describe('Official Parliament item page when available.'),
-  family: z.string().optional().describe('Parliament path family when outside item coverage.'),
+  family: z
+    .string()
+    .optional()
+    .describe('Parliament path family or out-of-scope subtype code when outside item coverage.'),
   source: z
     .object({
       url: z.string().describe('Page supplying the source record.'),

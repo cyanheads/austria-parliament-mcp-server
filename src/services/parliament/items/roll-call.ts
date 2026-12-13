@@ -14,10 +14,15 @@ export const rollCallTally = z
 export function parseRollCallTally(comment: string): z.infer<typeof rollCallTally> | undefined {
   const normalized = comment.replace(/\s+/gu, ' ').trim();
   const match =
-    /^abgegebene Stimmen: (\d+); davon Ja-Stimmen: (\d+), Nein-Stimmen: (\d+)$/i.exec(normalized) ??
-    /^abgegebene Stimmen: (\d+); (\d+) Ja-Stimmen, (\d+) Nein-Stimmen$/i.exec(normalized);
+    /^abgegebene Stimmen: (\d+)[;,] (?:davon )?Ja-Stimmen: (\d+), Nein-Stimmen: (\d+)(?:; .+)?$/i.exec(
+      normalized,
+    ) ??
+    /^abgegebene Stimmen: (\d+)[;,] (\d+) Ja-Stimmen, (\d+) Nein-Stimmen(?:; .+)?$/i.exec(
+      normalized,
+    );
   if (!match) return undefined;
   const [, cast, yes, no] = match;
   const parsed = rollCallTally.safeParse({ cast: Number(cast), yes: Number(yes), no: Number(no) });
-  return parsed.success ? parsed.data : undefined;
+  if (!parsed.success || parsed.data.yes + parsed.data.no !== parsed.data.cast) return undefined;
+  return parsed.data;
 }

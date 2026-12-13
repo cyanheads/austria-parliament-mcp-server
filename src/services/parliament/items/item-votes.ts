@@ -103,6 +103,7 @@ export function stageVotes(
     votes.push({
       phase,
       chamber,
+      date: stage.date,
       reading,
       decision: reading === null ? (text.split('\n').at(0) ?? null) : null,
       outcome,

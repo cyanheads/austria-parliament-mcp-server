@@ -2,6 +2,7 @@
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { parseRollCallTally } from '@/services/parliament/items/roll-call.js';
 import { contentText, origin, robots, stubParliament } from '../source/fixtures.js';
 
 let getItem: typeof import('@/mcp-server/tools/definitions/get-item.tool.js').getItem;
@@ -1760,3 +1761,615 @@ it.each([
     expect(request).not.toHaveBeenCalled();
   },
 );
+
+it.each([
+  {
+    id: 'BR/I-BR/11414',
+    gp_code: 'BR',
+    nr_gp_code: 'XXVII',
+    ityp: 'I-BR',
+    inr: 11414,
+    doktyp: 'APNR-BR',
+    citation: '11414/BR d.B.',
+  },
+  {
+    id: 'XXV/I/1500',
+    gp_code: 'XXV',
+    nr_gp_code: 'XXV',
+    ityp: 'I',
+    inr: 1500,
+    doktyp: 'RVS',
+    citation: '1500 d.B.',
+  },
+  {
+    id: 'XXIII/I/680',
+    gp_code: 'XXIII',
+    nr_gp_code: 'XXIII',
+    ityp: 'I',
+    inr: 680,
+    doktyp: 'EBR',
+    citation: '680 d.B.',
+  },
+  {
+    id: 'XXVII/I/772',
+    gp_code: 'XXVII',
+    nr_gp_code: 'XXVII',
+    ityp: 'I',
+    inr: 772,
+    doktyp: 'VOLKBG',
+    citation: '772 d.B.',
+  },
+  {
+    id: 'XXV/I/869',
+    gp_code: 'XXV',
+    nr_gp_code: 'XXV',
+    ityp: 'I',
+    inr: 869,
+    doktyp: 'GABR',
+    citation: '869 d.B.',
+  },
+  {
+    id: 'XX/I/1356',
+    gp_code: 'XX',
+    nr_gp_code: 'XX',
+    ityp: 'I',
+    inr: 1356,
+    doktyp: 'GABR13',
+    citation: '1356 d.B.',
+  },
+  {
+    id: 'XXVI/I/384',
+    gp_code: 'XXVI',
+    nr_gp_code: 'XXVI',
+    ityp: 'I',
+    inr: 384,
+    doktyp: 'RVEU',
+    citation: '384 d.B.',
+  },
+  {
+    id: 'XXIV/I/1909',
+    gp_code: 'XXIV',
+    nr_gp_code: 'XXIV',
+    ityp: 'I',
+    inr: 1909,
+    doktyp: 'RVVB',
+    citation: '1909 d.B.',
+  },
+])(
+  'classifies verified out-of-scope shared-path subtype ($doktyp) as unsupported_family',
+  async ({ id, gp_code, nr_gp_code, ityp, inr, doktyp, citation }) => {
+    const path = `/gegenstand/${id}`;
+    const request = stubParliament((url) => {
+      if (url.pathname === '/robots.txt') return robots();
+      expect(url.pathname).toBe(path);
+      return history({
+        gp_code,
+        nr_gp_code,
+        ityp,
+        inr,
+        doktyp,
+        zitation: citation,
+        deleted: false,
+      });
+    });
+    const expected = {
+      found: false,
+      reason: 'unsupported_family',
+      family: doktyp,
+      citation,
+      url: origin + path,
+    };
+    const byId = await runToolContract(getItem, { id, fields: ['votes'] });
+    expect(byId.structuredContent).toEqual(expected);
+    for (const token of ['unsupported_family', doktyp, citation, origin + path])
+      expect(contentText(byId)).toContain(token);
+
+    const selector = gp_code === 'BR' ? { citation } : { citation, period: gp_code };
+    const byCitation = await runToolContract(getItem, { ...selector, fields: ['title'] });
+    expect(byCitation.structuredContent).toEqual(expected);
+    expect(contentText(byCitation)).toContain(doktyp);
+    // Robots + one cached history fetch (0 additional upstream requests).
+    expect(request).toHaveBeenCalledTimes(2);
+  },
+);
+
+it('preserves delisting precedence, contract checks, and supported subtypes on shared paths', async () => {
+  const robotsBlocked = '/gegenstand/BR/I-BR/11414';
+  const request = stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots(robotsBlocked);
+    if (url.pathname === '/gegenstand/XXV/I/1500')
+      return history({
+        gp_code: 'XXV',
+        nr_gp_code: 'XXV',
+        ityp: 'I',
+        inr: 1500,
+        doktyp: 'RVS',
+        zitation: '1500 d.B.',
+        deleted: true,
+      });
+    if (url.pathname === '/gegenstand/XXV/I/1501')
+      return history({
+        gp_code: 'XXV',
+        nr_gp_code: 'XXV',
+        ityp: 'I',
+        inr: 1501,
+        doktyp: 'RVS',
+        zitation: '1500 d.B.',
+        deleted: false,
+      });
+    if (url.pathname === '/gegenstand/XXV/I/1502')
+      return history({
+        gp_code: 'XXV',
+        nr_gp_code: 'XXV',
+        ityp: 'I',
+        inr: 1502,
+        doktyp: 'UNKNOWN',
+        zitation: '1502 d.B.',
+      });
+    if (url.pathname === '/gegenstand/XXV/I/1503')
+      return history({
+        gp_code: 'XXV',
+        nr_gp_code: 'XXV',
+        ityp: 'I',
+        inr: 1503,
+        doktyp: 'APNR-BR',
+        zitation: '1503 d.B.',
+      });
+    if (url.pathname === '/gegenstand/BR/I-BR/11415')
+      return history({
+        gp_code: 'BR',
+        nr_gp_code: 'XXVII',
+        ityp: 'I-BR',
+        inr: 11415,
+        doktyp: 'RVS',
+        zitation: '11415/BR d.B.',
+      });
+    if (url.pathname === '/gegenstand/BR/I-BR/11417')
+      return history({
+        gp_code: 'BR',
+        nr_gp_code: 'XXVII',
+        ityp: 'I-BR',
+        inr: 99999,
+        doktyp: 'APNR-BR',
+        zitation: '11417/BR d.B.',
+      });
+    expect(url.pathname).toBe('/gegenstand/BR/I-BR/11416');
+    return history({
+      gp_code: 'BR',
+      nr_gp_code: 'XXVII',
+      ityp: 'I-BR',
+      inr: 11416,
+      doktyp: 'AUB-BR',
+      zitation: '11416/BR d.B.',
+      title: 'Ausschussbericht',
+    });
+  });
+
+  const viaRobots = await runToolContract(getItem, { id: 'BR/I-BR/11414' });
+  expect(viaRobots.structuredContent).toEqual({
+    found: false,
+    reason: 'delisted',
+    url: null,
+    citation: null,
+  });
+  expect(contentText(viaRobots)).not.toContain('11414');
+
+  const viaDeleted = await runToolContract(getItem, { citation: '1500 d.B.', period: 25 });
+  expect(viaDeleted.structuredContent).toEqual({
+    found: false,
+    reason: 'delisted',
+    url: null,
+    citation: '1500 d.B.',
+  });
+
+  const wrongCitation = await runToolContract(getItem, { citation: '1501 d.B.', period: 25 });
+  expect(wrongCitation.structuredContent).toEqual({
+    found: false,
+    reason: 'not_found',
+    url: `${origin}/gegenstand/XXV/I/1501`,
+    citation: '1501 d.B.',
+  });
+
+  for (const id of ['XXV/I/1502', 'XXV/I/1503', 'BR/I-BR/11415', 'BR/I-BR/11417']) {
+    const failed = await runToolContract(getItem, { id });
+    expect(failed.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.SerializationError,
+        data: { reason: 'upstream_contract' },
+      },
+    });
+    expect(contentText(failed)).toContain('upstream_contract');
+  }
+
+  const supported = await runToolContract(getItem, { id: 'BR/I-BR/11416' });
+  expect(supported.structuredContent).toMatchObject({
+    found: true,
+    id: 'BR/I-BR/11416',
+    type: 'committee_report',
+    subtype: 'AUB-BR',
+    citation: '11416/BR d.B.',
+  });
+  expect(request.mock.calls.some(([url]) => String(url).includes(robotsBlocked))).toBe(false);
+});
+
+it('includes stage dates on votes across phases, top-level stages, and undated stages', async () => {
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(url.pathname).toBe('/gegenstand/XXVII/I/2238');
+    return history({
+      gp_code: 'XXVII',
+      nr_gp_code: 'XXVII',
+      ityp: 'I',
+      inr: 2238,
+      doktyp: 'RV',
+      zitation: '2238 d.B.',
+      einlangen: '2023-10-06T00:00:00',
+      progress: [
+        { id: 3, name: 'Ausschussberatungen NR', empty: false },
+        { id: 4, name: 'Plenarberatungen NR', empty: false },
+        { id: 7, name: 'Plenarberatungen BR', empty: false },
+      ],
+      phase: [
+        {
+          id: 3,
+          name: 'Ausschussberatungen NR',
+          stages: [
+            {
+              date: '22.01.2024',
+              text: 'Verfassungsausschuss: Antrag auf Annahme<br><b>angenommen</b><br>Dafür: ÖVP, SPÖ, GRÜNE, dagegen: FPÖ, NEOS',
+            },
+          ],
+        },
+        {
+          id: 4,
+          name: 'Plenarberatungen NR',
+          vote: {
+            result: [
+              { text: 'ÖVP', code: 'V', fraction: 71, infavor: true },
+              { text: 'SPÖ', code: 'S', fraction: 40, infavor: true },
+              { text: 'FPÖ', code: 'F', fraction: 30, infavor: false },
+              { text: 'GRÜNE', code: 'G', fraction: 26, infavor: true },
+              { text: 'NEOS', code: 'N', fraction: 15, infavor: false },
+            ],
+          },
+          stages: [
+            {
+              date: '31.01.2024',
+              text: '249. Sitzung des Nationalrates: Gesetzesvorschlag in zweiter Lesung <b>angenommen</b><br>Dafür: ÖVP, SPÖ, GRÜNE, dagegen: FPÖ, NEOS',
+            },
+            {
+              date: '31.01.2024',
+              text: '249. Sitzung des Nationalrates: Gesetzesvorschlag in dritter Lesung <b>angenommen</b><br>Dafür: ÖVP, SPÖ, GRÜNE, dagegen: FPÖ, NEOS',
+            },
+          ],
+        },
+        {
+          id: 7,
+          name: 'Plenarberatungen BR',
+          stages: [
+            {
+              date: '15.02.2024',
+              text: '963. Sitzung: Antrag, keinen Einspruch zu erheben, <b>angenommen</b><br>Dafür: ÖVP, SPÖ, GRÜNE, dagegen: FPÖ',
+            },
+            {
+              date: '15.02.2024',
+              text: '963. Sitzung: Antrag, Zustimmung zu Verfassungsgesetzen, <b>angenommen</b><br>Dafür: ÖVP, SPÖ, GRÜNE, dagegen: FPÖ',
+            },
+          ],
+        },
+      ],
+      stages: [
+        {
+          date: '16.02.2024',
+          text: 'Nachträgliche Abstimmung <b>angenommen</b><br>Einstimmig',
+        },
+        {
+          text: 'Undatierter Beschluss <b>angenommen</b><br>Einstimmig',
+        },
+      ],
+    });
+  });
+
+  const result = await runToolContract(getItem, { id: 'XXVII/I/2238', fields: ['votes'] });
+  expect(result.structuredContent).toMatchObject({
+    found: true,
+    votes: [
+      { phase: 3, chamber: 'NR', date: '2024-01-22', reading: null, outcome: 'angenommen' },
+      { phase: 4, chamber: 'NR', date: '2024-01-31', reading: 2, outcome: 'angenommen' },
+      {
+        phase: 4,
+        chamber: 'NR',
+        date: '2024-01-31',
+        reading: 3,
+        outcome: 'angenommen',
+        clubs: [
+          { name: 'ÖVP', seats: 71, in_favor: true },
+          { name: 'SPÖ', seats: 40, in_favor: true },
+          { name: 'FPÖ', seats: 30, in_favor: false },
+          { name: 'GRÜNE', seats: 26, in_favor: true },
+          { name: 'NEOS', seats: 15, in_favor: false },
+        ],
+      },
+      { phase: 7, chamber: 'BR', date: '2024-02-15', reading: null, outcome: 'angenommen' },
+      { phase: 7, chamber: 'BR', date: '2024-02-15', reading: null, outcome: 'angenommen' },
+      { phase: null, chamber: 'NR', date: '2024-02-16', reading: null, outcome: 'angenommen' },
+      { phase: null, chamber: 'NR', date: null, reading: null, outcome: 'angenommen' },
+    ],
+  });
+  expect(result.structuredContent).not.toHaveProperty('stages');
+  for (const snippet of [
+    'date: 2024-01-22',
+    'date: 2024-01-31',
+    'date: 2024-02-15',
+    'date: 2024-02-16',
+    'date: null',
+    'seats: 71',
+  ])
+    expect(contentText(result)).toContain(snippet);
+});
+
+it('parses roll-call tallies with commas, omitted davon, and trailing explanations while rejecting unmodeled suffixes', async () => {
+  const secondReading =
+    'Namentliche Abstimmung (abgegebene Stimmen: 166, davon Ja-Stimmen: 107, Nein-Stimmen: 59; mangels erforderlicher 2/3-Mehrheit abgelehnt, somit kein Gesetzesbeschluss des NR im Sinne § 82 Abs. 2 Z 1 GOG-NR)';
+  const brExplained =
+    'Namentliche Abstimmung (abgegebene Stimmen: 59, 40 Ja-Stimmen, 19 Nein-Stimmen; mangels erforderlicher Mehrheit abgelehnt)';
+  const invalidCsv =
+    'Namentliche Abstimmung (abgegebene Stimmen: 167; davon Ja-Stimmen: 123, Nein-Stimmen: 43, ungültig: 1)';
+  const invalidParen =
+    'Namentliche Abstimmung (abgegebene Stimmen: 145, davon Ja-Stimmen: 89, Nein-Stimmen: 56 (davon 1 ungültig))';
+  const bareSemicolon =
+    'Namentliche Abstimmung (abgegebene Stimmen: 166, davon Ja-Stimmen: 107, Nein-Stimmen: 59; )';
+
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(url.pathname).toBe('/gegenstand/XXVII/I/1929');
+    return history({
+      gp_code: 'XXVII',
+      nr_gp_code: 'XXVII',
+      ityp: 'I',
+      inr: 1929,
+      doktyp: 'RV',
+      zitation: '1929 d.B.',
+      progress: [
+        { id: 4, name: 'Plenarberatungen NR', empty: false },
+        { id: 7, name: 'Plenarberatungen BR', empty: false },
+      ],
+      phase: [
+        {
+          id: 4,
+          name: 'Plenarberatungen NR',
+          stages: [
+            {
+              date: '24.05.2023',
+              text: `213. Sitzung des Nationalrates: Gesetzesvorschlag in zweiter Lesung <b>abgelehnt</b><br>${secondReading}`,
+            },
+            {
+              date: '24.05.2023',
+              text: `Abstimmung A<br>${invalidCsv}`,
+            },
+            {
+              date: '24.05.2023',
+              text: `Abstimmung B<br>${invalidParen}`,
+            },
+            {
+              date: '24.05.2023',
+              text: `Abstimmung C<br>${bareSemicolon}`,
+            },
+          ],
+        },
+        {
+          id: 7,
+          name: 'Plenarberatungen BR',
+          stages: [
+            {
+              date: '25.05.2023',
+              text: `Einspruch zu erheben, <b>abgelehnt</b><br>${brExplained}`,
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  const result = await runToolContract(getItem, { id: 'XXVII/I/1929', fields: ['votes'] });
+  expect(result.structuredContent).toMatchObject({
+    found: true,
+    votes: [
+      {
+        phase: 4,
+        chamber: 'NR',
+        date: '2023-05-24',
+        reading: 2,
+        outcome: 'abgelehnt',
+        text: secondReading,
+        clubs: [],
+        roll_call: { cast: 166, yes: 107, no: 59 },
+      },
+      { phase: 4, chamber: 'NR', date: '2023-05-24', text: invalidCsv, clubs: [] },
+      { phase: 4, chamber: 'NR', date: '2023-05-24', text: invalidParen, clubs: [] },
+      { phase: 4, chamber: 'NR', date: '2023-05-24', text: bareSemicolon, clubs: [] },
+      {
+        phase: 7,
+        chamber: 'BR',
+        date: '2023-05-25',
+        reading: null,
+        outcome: 'abgelehnt',
+        text: brExplained,
+        clubs: [],
+        roll_call: { cast: 59, yes: 40, no: 19 },
+      },
+    ],
+  });
+  expect(result.structuredContent).not.toHaveProperty('votes.1.roll_call');
+  expect(result.structuredContent).not.toHaveProperty('votes.2.roll_call');
+  expect(result.structuredContent).not.toHaveProperty('votes.3.roll_call');
+  expect(contentText(result)).toContain('cast: 166');
+  expect(contentText(result)).toContain('yes: 107');
+  expect(contentText(result)).toContain('no: 59');
+  expect(contentText(result)).toContain(secondReading);
+  expect(contentText(result).match(/roll_call:/gu)).toHaveLength(2);
+
+  // Direct unit assertions across all published and rejected tally variants.
+  for (const [input, expected] of [
+    [
+      'abgegebene Stimmen: 176; davon Ja-Stimmen: 105, Nein-Stimmen: 71',
+      { cast: 176, yes: 105, no: 71 },
+    ],
+    [
+      'abgegebene Stimmen: 165, davon Ja-Stimmen: 95, Nein-Stimmen: 70',
+      { cast: 165, yes: 95, no: 70 },
+    ],
+    ['abgegebene Stimmen: 160; Ja-Stimmen: 95, Nein-Stimmen: 65', { cast: 160, yes: 95, no: 65 }],
+    ['abgegebene Stimmen: 179, Ja-Stimmen: 100, Nein-Stimmen: 79', { cast: 179, yes: 100, no: 79 }],
+    [
+      'abgegebene Stimmen: 176; davon Ja-Stimmen: 105, Nein-Stimmen: 71; 2/3-Mehrheit erreicht',
+      { cast: 176, yes: 105, no: 71 },
+    ],
+    ['abgegebene Stimmen: 59; 40 Ja-Stimmen, 19 Nein-Stimmen', { cast: 59, yes: 40, no: 19 }],
+    [
+      'abgegebene Stimmen: 59, 40 Ja-Stimmen, 19 Nein-Stimmen; Erläuterung',
+      { cast: 59, yes: 40, no: 19 },
+    ],
+    [
+      '  abgegebene   Stimmen: 166,\n\tdavon Ja-Stimmen: 107,\r\nNein-Stimmen: 59;\n2/3-Mehrheit  ',
+      { cast: 166, yes: 107, no: 59 },
+    ],
+  ] as const) {
+    expect(parseRollCallTally(input)).toEqual(expected);
+  }
+
+  for (const rejected of [
+    'abgegebene Stimmen: 10',
+    'abgegebene Stimmen: 166, davon Ja-Stimmen: 107, Nein-Stimmen: 59;',
+    'abgegebene Stimmen: 166, davon Ja-Stimmen: 107, Nein-Stimmen: 59;   ',
+    'abgegebene Stimmen: 59; 40 Ja-Stimmen, 19 Nein-Stimmen;',
+    'abgegebene Stimmen: 167; davon Ja-Stimmen: 123, Nein-Stimmen: 43, ungültig: 1',
+    'abgegebene Stimmen: 167; davon Ja-Stimmen: 123, Nein-Stimmen: 43; ungültig: 1',
+    'abgegebene Stimmen: 60, 40 Ja-Stimmen, 19 Nein-Stimmen; 1 Stimme ungültig',
+    'abgegebene Stimmen: 145, davon Ja-Stimmen: 89, Nein-Stimmen: 56 (davon 1 ungültig)',
+    'abgegene Stimmen: 165, davon Ja-Stimmen: 98, Nein-Stimmen: 67',
+    'abgebene Stimmen: 167, davon Ja-Stimmen: 95, Nein-Stimmen: 72',
+    '51 abgegebenen Stimmen; 42 Ja-Stimmen, 9 Nein-Stimmen',
+    `abgegebene Stimmen: ${'9'.repeat(30)}, davon Ja-Stimmen: 1, Nein-Stimmen: 1`,
+  ]) {
+    expect(parseRollCallTally(rejected)).toBeUndefined();
+  }
+});
+
+it('keeps parseRollCallTally strictly linear in CPU time across a 64x span', { timeout: 0 }, () => {
+  const cpuUs = (input: string, iterations: number) => {
+    const start = process.threadCpuUsage();
+    for (let i = 0; i < iterations; i++) parseRollCallTally(input);
+    const delta = process.threadCpuUsage(start);
+    return delta.user + delta.system;
+  };
+  const base = 1000;
+  const factors = [2, 4, 8, 16, 32, 64] as const;
+  const shapes: Array<{ name: string; build: (n: number) => string; expectMatch: boolean }> = [
+    {
+      name: 'long digit run',
+      build: (n) => `abgegebene Stimmen: ${'9'.repeat(n)}!`,
+      expectMatch: false,
+    },
+    {
+      name: 'long third digit run',
+      build: (n) =>
+        `abgegebene Stimmen: 166; davon Ja-Stimmen: 107, Nein-Stimmen: ${'9'.repeat(n)}!`,
+      expectMatch: false,
+    },
+    {
+      name: 'line-break non-match',
+      build: (n) => `${'§1 x'.repeat(n)}\ny`,
+      expectMatch: false,
+    },
+    {
+      name: 'line-break explanation suffix',
+      build: (n) =>
+        `abgegebene Stimmen: 166, davon Ja-Stimmen: 107, Nein-Stimmen: 59; ${'§1 x'.repeat(n)}\ny`,
+      expectMatch: true,
+    },
+    {
+      name: 'crlf whitespace run',
+      build: (n) => '  \r\n'.repeat(n),
+      expectMatch: false,
+    },
+  ];
+
+  for (const { name, build, expectMatch } of shapes) {
+    const baseInput = build(base);
+    expect(Boolean(parseRollCallTally(baseInput))).toBe(expectMatch);
+    // Warm up JIT on both base and scaled shapes before measuring.
+    cpuUs(baseInput, 10);
+    cpuUs(build(base * 4), 4);
+
+    const baseReps = 200;
+    for (const factor of factors) {
+      const scaledInput = build(base * factor);
+      const scaledReps = Math.max(4, Math.floor(baseReps / factor));
+      const basePerCall = Math.max(cpuUs(baseInput, baseReps) / baseReps, 1);
+      const scaledPerCall = cpuUs(scaledInput, scaledReps) / scaledReps;
+      // Quadratic scaling would hit ~factor^2 (4096x at 64x); linear stays well below 8*factor.
+      expect(scaledPerCall, `${name} at ${factor}x`).toBeLessThan(basePerCall * factor * 8 + 500);
+    }
+  }
+});
+
+it('classifies /sitzunghis/ sitting stage links as sitting across item modes', async () => {
+  const nrSitting = '/sitzunghis/XXVIII/NRSITZ/81';
+  const brSitting = '/sitzunghis/BR/BRSITZ/982';
+  const otherPath = '/sitzunghis/XXVIII/OTHER/1';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    if (url.pathname === '/gegenstand/XXVIII/III/109')
+      return history({
+        gp_code: 'XXVIII',
+        ityp: 'III',
+        inr: 109,
+        doktyp: 'BRH',
+        zitation: 'III-109 d.B.',
+        title: 'Bericht',
+        stages: [
+          {
+            date: '10.06.2026',
+            text: `<a href="${nrSitting}">81. Sitzung</a> und <a href="${otherPath}">Sonstiges</a>`,
+          },
+        ],
+      });
+    expect(url.pathname).toBe('/gegenstand/XXVIII/I/203');
+    return history({
+      ...bill,
+      stages: [
+        {
+          date: '10.06.2026',
+          text: `Behandelt in <a href="${nrSitting}">81. Sitzung NR</a>, <a href="${brSitting}">982. Sitzung BR</a> und <a href="${otherPath}">Sonstiges</a>`,
+        },
+      ],
+    });
+  });
+
+  const ordinary = await runToolContract(getItem, { id: 'XXVIII/I/203', fields: ['stages'] });
+  expect(ordinary.structuredContent).toMatchObject({
+    stages: [
+      {
+        links: [
+          { kind: 'sitting', url: origin + nrSitting, label: '81. Sitzung NR' },
+          { kind: 'sitting', url: origin + brSitting, label: '982. Sitzung BR' },
+          { kind: 'other', url: origin + otherPath, label: 'Sonstiges' },
+        ],
+      },
+    ],
+  });
+  expect(contentText(ordinary)).toContain(origin + nrSitting);
+  expect(contentText(ordinary)).toContain('kind: sitting');
+
+  const report = await runToolContract(getItem, { id: 'XXVIII/III/109', fields: ['stages'] });
+  expect(report.structuredContent).toMatchObject({
+    stages: [
+      {
+        links: [{ kind: 'sitting', url: origin + nrSitting, label: 'Plenary sitting' }],
+      },
+    ],
+  });
+  expect(contentText(report)).toContain('Plenary sitting');
+  expect(contentText(report)).not.toContain(otherPath);
+});
