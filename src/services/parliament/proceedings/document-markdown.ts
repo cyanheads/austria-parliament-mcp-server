@@ -41,11 +41,32 @@ const headingSelector = 'h1,h2,h3,h4,h5,h6,p[class*="Überschrift"]';
 const restrictedBlock = 'p,li,tr,dt,dd,h1,h2,h3,h4,h5,h6,caption,figcaption,pre';
 const ruAnchorPattern = /^RU_(\d+)$/u;
 const rAnchorPattern = /^R_(\d+)_\d+$/u;
+const textObjAnchorPattern = /^TEXTOBJ_(\d+)$/iu;
+const seiteAnchorPattern = /^Seite_(\d+)(?:\.html?)?$/iu;
+const secondarySelectorPattern = /^(?:textobj|seite)-\d+$/u;
 const inlineAnchorTag = /^(?:a|span|b|em|i|strong|small|sub|sup|u|mark|abbr|cite|code|s)$/u;
+
+function secondaryAnchorId(name: string): string | null {
+  const textobj = textObjAnchorPattern.exec(name);
+  if (textobj?.[1]) return `textobj-${textobj[1]}`;
+  const seite = seiteAnchorPattern.exec(name);
+  if (seite?.[1]) return `seite-${seite[1]}`;
+  return null;
+}
+
+function secondaryAnchorMeta(url: string, id: string): { label: string; url: string } {
+  if (id.startsWith('textobj-')) {
+    const digits = id.slice(8);
+    return { label: `TEXTOBJ_${digits}`, url: `${url}#TEXTOBJ_${digits}` };
+  }
+  const digits = id.slice(6);
+  return { label: `Seite_${digits}`, url: `${url}#Seite_${digits}.html` };
+}
 
 type InlineMode = 'block' | 'cell' | 'heading';
 
 interface MarkdownBlock {
+  anchors?: string[] | undefined;
   label?: string | undefined;
   plainText?: string | undefined;
   rn?: string | undefined;
@@ -73,13 +94,20 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
             .find('a[name]')
             .toArray()
             .map((child) => $(child).attr('name'));
-      const speeches = [
+      const preserved = [
         ...new Set(
-          anchors.filter((name): name is string => Boolean(name && ruAnchorPattern.test(name))),
+          anchors.filter((name): name is string =>
+            Boolean(
+              name &&
+                (ruAnchorPattern.test(name) ||
+                  textObjAnchorPattern.test(name) ||
+                  seiteAnchorPattern.test(name)),
+            ),
+          ),
         ),
       ];
-      if (speeches.length) {
-        element.replaceWith(speeches.map((name) => `<a name="${name}"></a>`).join(''));
+      if (preserved.length) {
+        element.replaceWith(preserved.map((name) => `<a name="${name}"></a>`).join(''));
       } else {
         element.remove();
       }
@@ -197,13 +225,66 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
 
   const blocks: MarkdownBlock[] = [];
   const seenRu = new Set<string>();
+  const seenSecondary = new Set<string>();
   let pendingRu: { id: string; label: string } | null = null;
+  let pendingAnchors: string[] = [];
+
+  function queueAnchor(id: string) {
+    if (seenSecondary.has(id)) return;
+    seenSecondary.add(id);
+    pendingAnchors.push(id);
+  }
+
+  function takePendingAnchors(): string[] | undefined {
+    if (!pendingAnchors.length) return undefined;
+    const anchors = pendingAnchors;
+    pendingAnchors = [];
+    return anchors;
+  }
+
+  function collectSecondaryAnchors(nodes: AnyNode[]): { before: string[]; after: string[] } {
+    const events: Array<{ kind: 'text' } | { kind: 'anchor'; id: string }> = [];
+    function visit(node: AnyNode) {
+      if (node.type === 'text') {
+        if (node.data.trim()) events.push({ kind: 'text' });
+        return;
+      }
+      const element = $(node);
+      const tag = element.prop('tagName')?.toLowerCase();
+      if (!tag) return;
+      if (tag === 'a') {
+        const name = element.attr('name');
+        const id = name ? secondaryAnchorId(name) : null;
+        if (id) events.push({ kind: 'anchor', id });
+      }
+      for (const child of element.contents()) visit(child);
+    }
+    for (const node of nodes) visit(node);
+    const lastText = events.findLastIndex((event) => event.kind === 'text');
+    const before: string[] = [];
+    const after: string[] = [];
+    for (let i = 0; i < events.length; i++) {
+      const event = events[i];
+      if (event?.kind !== 'anchor') continue;
+      if (i < lastText) before.push(event.id);
+      else after.push(event.id);
+    }
+    return { before, after };
+  }
+
+  function withSecondaryAnchors(nodes: AnyNode[], emit: () => void) {
+    const { before, after } = collectSecondaryAnchors(nodes);
+    for (const id of before) queueAnchor(id);
+    emit();
+    for (const id of after) queueAnchor(id);
+  }
 
   function flushPendingRu() {
     if (!pendingRu) return;
     const { id, label } = pendingRu;
     pendingRu = null;
-    blocks.push({ text: escapeMarkdownInline(label), label, ru: id });
+    const anchors = takePendingAnchors();
+    blocks.push({ text: escapeMarkdownInline(label), label, ru: id, ...(anchors && { anchors }) });
   }
 
   function markRu(id: string) {
@@ -218,9 +299,11 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
     if (!trimmed) return;
     if (navigation?.rn) {
       flushPendingRu();
-      blocks.push({ text: trimmed, ...navigation });
+      const anchors = takePendingAnchors();
+      blocks.push({ text: trimmed, ...navigation, ...(anchors && { anchors }) });
       return;
     }
+    const anchors = takePendingAnchors();
     if (pendingRu) {
       const { id, label } = pendingRu;
       pendingRu = null;
@@ -229,10 +312,11 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
         plainText: navigation?.plainText,
         label,
         ru: id,
+        ...(anchors && { anchors }),
       });
       return;
     }
-    blocks.push({ text: trimmed, ...navigation });
+    blocks.push({ text: trimmed, ...navigation, ...(anchors && { anchors }) });
   }
 
   function emitInlineSegment(segment: AnyNode[]) {
@@ -247,7 +331,7 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
         add(escapeMarkdownInline(plainText), { plainText });
       return;
     }
-    add(renderInline(segment));
+    withSecondaryAnchors(segment, () => add(renderInline(segment)));
   }
 
   function addInline(nodes: AnyNode[]) {
@@ -280,18 +364,21 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
       const id = element.attr('id');
       const rn = element.is('p.randnummer') && id && /^\d+(?:\.\d+)?$/u.test(id) ? id : undefined;
       if (rn) {
-        const title = element.attr('title')?.trim();
-        const label = title && !containsRestrictedLabel(title) ? `RN/${rn} ${title}` : `RN/${rn}`;
-        add(`### ${escapeMarkdownInline(label)}`, { label, rn });
+        withSecondaryAnchors(element.contents().toArray(), () => {
+          const title = element.attr('title')?.trim();
+          const label = title && !containsRestrictedLabel(title) ? `RN/${rn} ${title}` : `RN/${rn}`;
+          add(`### ${escapeMarkdownInline(label)}`, { label, rn });
+        });
       } else if (element.is(headingSelector)) {
-        const heading = element.clone();
-        heading.find('br').replaceWith(' ');
-        const label = heading.text().replace(/\s+/gu, ' ').trim();
-        const level = /^h[1-6]$/u.test(name) ? Number(name[1]) : 2;
-        const rendered = renderInline(element.contents().toArray(), 'heading')
-          .replace(/\s+/gu, ' ')
-          .trim();
-        if (label && rendered) add(`${'#'.repeat(level)} ${rendered}`, { label });
+        const children = element.contents().toArray();
+        withSecondaryAnchors(children, () => {
+          const heading = element.clone();
+          heading.find('br').replaceWith(' ');
+          const label = heading.text().replace(/\s+/gu, ' ').trim();
+          const level = /^h[1-6]$/u.test(name) ? Number(name[1]) : 2;
+          const rendered = renderInline(children, 'heading').replace(/\s+/gu, ' ').trim();
+          if (label && rendered) add(`${'#'.repeat(level)} ${rendered}`, { label });
+        });
       } else if (name === 'hr') {
         add('---');
       } else if (name === 'p' || name === 'dt' || name === 'dd' || name === 'figcaption') {
@@ -301,17 +388,23 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
           .contents()
           .toArray()
           .filter((child) => !$(child).is('ul,ol'));
-        const own = renderInline(children).trim();
-        add(own ? `${element.parent().is('ol') ? '1.' : '-'} ${own}` : '');
+        withSecondaryAnchors(children, () => {
+          const own = renderInline(children).trim();
+          add(own ? `${element.parent().is('ol') ? '1.' : '-'} ${own}` : '');
+        });
         element.children('ul,ol').each((_, list) => walk($(list)));
       } else if (name === 'table') {
-        add(renderDocumentTable($, element, cellText, false));
+        withSecondaryAnchors(element.contents().toArray(), () => {
+          add(renderDocumentTable($, element, cellText, false));
+        });
       } else if (name === 'pre') {
-        const plain = element.text();
-        const fence = '`'.repeat(
-          Math.max(3, ...(plain.match(/`+/gu) ?? []).map((ticks) => ticks.length + 1)),
-        );
-        add(`${fence}\n${plain}\n${fence}`);
+        withSecondaryAnchors(element.contents().toArray(), () => {
+          const plain = element.text();
+          const fence = '`'.repeat(
+            Math.max(3, ...(plain.match(/`+/gu) ?? []).map((ticks) => ticks.length + 1)),
+          );
+          add(`${fence}\n${plain}\n${fence}`);
+        });
       } else {
         walk(element);
       }
@@ -345,9 +438,14 @@ function* escapedChunks(plainText: string): Generator<string> {
   yield* escapedChunks(characters.slice(middle).join(''));
 }
 
-/** Build navigable sections. Split only source text, leaving Markdown syntax and anchors intact. */
-export function documentSections(blocks: MarkdownBlock[], url: string): Section[] {
-  const sections: Section[] = [];
+interface BuiltSection {
+  anchored: boolean;
+  blocks: MarkdownBlock[];
+  section: Section;
+}
+
+function buildSections(blocks: MarkdownBlock[], url: string): BuiltSection[] {
+  const sections: BuiltSection[] = [];
   let section: MarkdownBlock[] = [];
   let sectionBytes = 0;
   function flush() {
@@ -355,12 +453,20 @@ export function documentSections(blocks: MarkdownBlock[], url: string): Section[
     if (!head) return;
     const markdown = section.map(({ text }) => text).join('\n\n');
     sections.push({
-      id: head.rn ? `rn-${head.rn}` : head.ru ? `ru-${head.ru}` : `section-${sections.length + 1}`,
-      label: head.label || `Section ${sections.length + 1}`,
-      rn: head.rn ?? null,
-      url: head.rn ? `${url}#${head.rn}` : head.ru ? `${url}#RU_${head.ru}` : url,
-      size_bytes: markdownSize(markdown),
-      markdown,
+      anchored: Boolean(head.rn || head.ru),
+      blocks: section,
+      section: {
+        id: head.rn
+          ? `rn-${head.rn}`
+          : head.ru
+            ? `ru-${head.ru}`
+            : `section-${sections.length + 1}`,
+        label: head.label || `Section ${sections.length + 1}`,
+        rn: head.rn ?? null,
+        url: head.rn ? `${url}#${head.rn}` : head.ru ? `${url}#RU_${head.ru}` : url,
+        size_bytes: markdownSize(markdown),
+        markdown,
+      },
     });
     section = [];
     sectionBytes = 0;
@@ -379,9 +485,9 @@ export function documentSections(blocks: MarkdownBlock[], url: string): Section[
     // Re-escape the original text at each new Markdown paragraph boundary.
     let plain = '';
     let bytes = 0;
-    let firstChunkMeta: Pick<MarkdownBlock, 'label' | 'rn' | 'ru'> | undefined =
-      block.label || block.rn || block.ru
-        ? { label: block.label, rn: block.rn, ru: block.ru }
+    let firstChunkMeta: Pick<MarkdownBlock, 'anchors' | 'label' | 'rn' | 'ru'> | undefined =
+      block.label || block.rn || block.ru || block.anchors
+        ? { anchors: block.anchors, label: block.label, rn: block.rn, ru: block.ru }
         : undefined;
     function appendPlain() {
       for (const text of escapedChunks(plain)) {
@@ -405,4 +511,66 @@ export function documentSections(blocks: MarkdownBlock[], url: string): Section[
   }
   flush();
   return sections;
+}
+
+/** Build navigable sections. Split only source text, leaving Markdown syntax and anchors intact. */
+export function documentSections(blocks: MarkdownBlock[], url: string): Section[] {
+  return buildSections(blocks, url).map(({ section }) => section);
+}
+
+/** Resolve an outline section or a secondary stage protocol anchor (#TEXTOBJ_ / #Seite_) slice. */
+export function selectDocumentSection(
+  blocks: MarkdownBlock[],
+  url: string,
+  selected: string,
+): { section: Section; next_section: string | null } | null {
+  const built = buildSections(blocks, url);
+  const index = built.findIndex(({ section }) => section.id === selected);
+  if (index >= 0) {
+    const found = built[index];
+    if (!found) return null;
+    return {
+      section: found.section,
+      next_section: built[index + 1]?.section.id ?? null,
+    };
+  }
+  if (!secondarySelectorPattern.test(selected)) return null;
+  let sectionIndex = -1;
+  let blockIndex = -1;
+  for (let i = 0; i < built.length; i++) {
+    const idx = built[i]?.blocks.findIndex((block) => block.anchors?.includes(selected)) ?? -1;
+    if (idx >= 0) {
+      sectionIndex = i;
+      blockIndex = idx;
+      break;
+    }
+  }
+  if (sectionIndex < 0) return null;
+  const startSection = built[sectionIndex];
+  if (!startSection) return null;
+  const sliceBlocks = startSection.blocks.slice(blockIndex);
+  let sliceBytes = markdownSize(sliceBlocks.map(({ text }) => text).join('\n\n'));
+  let endIndex = sectionIndex;
+  while (endIndex + 1 < built.length) {
+    const next = built[endIndex + 1];
+    if (!next || next.anchored || sliceBytes + 2 + next.section.size_bytes > DOCUMENT_MAX_BYTES) {
+      break;
+    }
+    sliceBlocks.push(...next.blocks);
+    sliceBytes += 2 + next.section.size_bytes;
+    endIndex++;
+  }
+  const markdown = sliceBlocks.map(({ text }) => text).join('\n\n');
+  const meta = secondaryAnchorMeta(url, selected);
+  return {
+    section: {
+      id: selected,
+      label: sliceBlocks[0]?.label || meta.label,
+      rn: null,
+      url: meta.url,
+      size_bytes: markdownSize(markdown),
+      markdown,
+    },
+    next_section: built[endIndex + 1]?.section.id ?? null,
+  };
 }

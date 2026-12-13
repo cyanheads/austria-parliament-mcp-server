@@ -906,3 +906,965 @@ it('projects official speech kind labels on speaker turns and keeps unrecognized
   expect(contentText(result)).toContain('Tatsächliche Berichtigung in einer Plenarsitzung');
   expect(contentText(result)).toContain('kind_label: null');
 });
+
+it('rejects cross-debate, multi-part header/child, and duplicate part-1 progress conflicts', async () => {
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : Response.json({
+          content: [
+            record(modern),
+            {
+              past_debates: [
+                debate(1, 1, 'TOP 1', [speaker(1, 'Eva Böhm (X)', 501)]),
+                debate(2, 1, 'TOP 2', [speaker(1, 'Ada Gruber (Y)', 502)]),
+                debate(2, 2, 'TOP 2', [speaker(1, 'Egon Pichler (Z)', 503)]),
+                debate(3, 1, 'TOP 3', [
+                  speaker(1, 'Lia Maier (X)', 504),
+                  speaker(2, 'Tom Klein (Y)', 505),
+                ]),
+              ],
+            },
+            {
+              progress: [
+                {
+                  // Cross-debate ID conflict between header (1) and child (99)
+                  text: 'TOP 1 Beratung',
+                  video: `${video}?DEBATTE=1`,
+                  speeches: [turn('Eva Böhm (X)', '10', '?DEBATTE=99&TS=1')],
+                },
+                {
+                  // Multi-part debate: header part=1, child part=2 must be rejected
+                  text: 'TOP 2 Beratung',
+                  video: `${video}?DEBATTE=2`,
+                  speeches: [turn('Ada Gruber (Y)', '20', '?DEBATTE=2&DEBATTE_TEIL=2&TS=2')],
+                },
+                {
+                  // Duplicate part=1 without continuation on sole debate
+                  text: 'TOP 3 Beratung',
+                  video: `${video}?DEBATTE=3`,
+                  speeches: [turn('Lia Maier (X)', '30', '?DEBATTE=3&TS=3')],
+                },
+                {
+                  text: 'TOP 3 Beratung',
+                  video: `${video}?DEBATTE=3`,
+                  speeches: [turn('Tom Klein (Y)', '31', '?DEBATTE=3&TS=4')],
+                },
+              ],
+            },
+          ],
+        }),
+  );
+  const result = await runToolContract(getSitting, {
+    url: `/gegenstand/${modern}`,
+    include_speakers: true,
+  });
+  expect(result.structuredContent).toMatchObject({
+    agenda: [
+      { id: '1:1', speakers: [{ protocol_url: null, video_url: null }] },
+      { id: '2:1', speakers: [{ protocol_url: null, video_url: null }] },
+      { id: '2:2', speakers: [{ protocol_url: null, video_url: null }] },
+      {
+        id: '3:1',
+        speakers: [
+          { protocol_url: null, video_url: null },
+          { protocol_url: null, video_url: null },
+        ],
+      },
+    ],
+    notices: [
+      'Some speech links could not be matched in agenda item 1:1.',
+      'Some speech links could not be matched in agenda item 2:1.',
+      'Some speech links could not be matched in agenda item 2:2.',
+      'Some speech links could not be matched in agenda item 3:1.',
+    ],
+  });
+});
+
+it('never shifts NR debates, non-TOP BR debates, multi-turn extras, or trailing extras', async () => {
+  const brId = 'BR/BRSITZ/963';
+  const brVideo = `/aktuelles/mediathek/${brId}`;
+  const brTurn = (texta: string, filename: string, query: string) => ({
+    texta,
+    video: brVideo + query,
+    protocol: {
+      data: { links: [{ documents: [{ type: 'HTML', link: `/dokument/${brId}/${filename}` }] }] },
+    },
+  });
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    if (url.pathname === `/gegenstand/${modern}`) {
+      return Response.json({
+        content: [
+          record(modern),
+          {
+            past_debates: [debate(1, 1, 'TOP 1', [speaker(1, 'Eva Böhm (X)', 501)])],
+          },
+          {
+            progress: [
+              {
+                text: 'TOP 1 Beratung',
+                video: `${video}?DEBATTE=1`,
+                speeches: [
+                  turn('Viktoria Hutter (V)', '10', '?DEBATTE=1&TS=1'),
+                  turn('Eva Böhm (X)', '11', '?DEBATTE=1&TS=2'),
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    }
+    return Response.json({
+      content: [
+        record(brId),
+        {
+          past_debates: [
+            // Non-TOP BR debate (DA, top: null) with one extra leading turn
+            { id: 60, part: 1, type: 'DA', top: null, speeches: [speaker(1, 'Eva Böhm (X)', 501)] },
+            // Non-TOP BR debate (FS, top: null) with zero floor speakers and one turn
+            { id: 100, part: 1, type: 'FS', top: null, speeches: [] },
+            // BR TOP with TWO extra leading turns (multi-turn extra)
+            debate(1, 1, 'TOP 1', [speaker(1, 'Eva Böhm (X)', 501)]),
+            // BR TOP with a TRAILING extra turn (unshifted prefix matches)
+            debate(2, 1, 'TOP 2', [speaker(1, 'Eva Böhm (X)', 501)]),
+            // BR TOP with genuine surname mismatch even after shifting
+            debate(3, 1, 'TOP 3', [
+              speaker(1, 'Eva Böhm (X)', 501),
+              speaker(2, 'Ada Gruber (Y)', 502),
+            ]),
+          ],
+        },
+        {
+          progress: [
+            {
+              text: 'Dringliche Anfrage',
+              video: `${brVideo}?DEBATTE=60`,
+              speeches: [
+                brTurn('Viktoria Hutter (ÖVP)', 'A_-_10_00_00_00000001.html', '?DEBATTE=60&TS=1'),
+                brTurn('Eva Böhm (X)', 'A_-_10_01_00_00000002.html', '?DEBATTE=60&TS=2'),
+              ],
+            },
+            {
+              text: 'Fragestunde',
+              video: `${brVideo}?DEBATTE=100`,
+              speeches: [
+                brTurn('Viktoria Hutter (ÖVP)', 'A_-_10_02_00_00000003.html', '?DEBATTE=100&TS=3'),
+              ],
+            },
+            {
+              text: 'TOP 1 Beratung',
+              video: `${brVideo}?DEBATTE=1`,
+              speeches: [
+                brTurn('Viktoria Hutter (ÖVP)', 'A_-_10_03_00_00000004.html', '?DEBATTE=1&TS=4'),
+                brTurn('Maria Huber (GRÜNE)', 'A_-_10_04_00_00000005.html', '?DEBATTE=1&TS=5'),
+                brTurn('Eva Böhm (X)', 'A_-_10_05_00_00000006.html', '?DEBATTE=1&TS=6'),
+              ],
+            },
+            {
+              text: 'TOP 2 Beratung',
+              video: `${brVideo}?DEBATTE=2`,
+              speeches: [
+                brTurn('Eva Böhm (X)', 'A_-_10_06_00_00000007.html', '?DEBATTE=2&TS=7'),
+                brTurn('Ada Gruber (Y)', 'A_-_10_07_00_00000008.html', '?DEBATTE=2&TS=8'),
+              ],
+            },
+            {
+              text: 'TOP 3 Beratung',
+              video: `${brVideo}?DEBATTE=3`,
+              speeches: [
+                brTurn('Viktoria Hutter (ÖVP)', 'A_-_10_08_00_00000009.html', '?DEBATTE=3&TS=9'),
+                brTurn('Eva Böhm (X)', 'A_-_10_09_00_00000010.html', '?DEBATTE=3&TS=10'),
+                brTurn('Tom Klein (Y)', 'A_-_10_10_00_00000011.html', '?DEBATTE=3&TS=11'),
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  const nr = await runToolContract(getSitting, {
+    url: `/gegenstand/${modern}`,
+    include_speakers: true,
+  });
+  expect(nr.structuredContent).toMatchObject({
+    agenda: [{ id: '1:1', speakers: [{ protocol_url: null, video_url: null }] }],
+    notices: ['Some speech links could not be matched in agenda item 1:1.'],
+  });
+
+  const br = await runToolContract(getSitting, {
+    chamber: 'BR',
+    number: 963,
+    include_speakers: true,
+  });
+  expect(br.structuredContent).toMatchObject({
+    agenda: [
+      { id: '60:1', speakers: [{ protocol_url: null, video_url: null }] },
+      { id: '100:1', speakers: [] },
+      { id: '1:1', speakers: [{ protocol_url: null, video_url: null }] },
+      // Trailing extra keeps unshifted match for speaker 0, still emits mismatch notice for length !=
+      {
+        id: '2:1',
+        speakers: [{ protocol_url: `${origin}/dokument/${brId}/A_-_10_06_00_00000007.html` }],
+      },
+      {
+        id: '3:1',
+        speakers: [
+          { protocol_url: null, video_url: null },
+          { protocol_url: null, video_url: null },
+        ],
+      },
+    ],
+    notices: [
+      'Some speech links could not be matched in agenda item 60:1.',
+      'Some speech links could not be matched in agenda item 100:1.',
+      'Some speech links could not be matched in agenda item 1:1.',
+      'Some speech links could not be matched in agenda item 2:1.',
+      'Some speech links could not be matched in agenda item 3:1.',
+    ],
+  });
+});
+
+it('matches split-debate progress continuations across all three sole-debate shapes', async () => {
+  const brId = 'BR/BRSITZ/963';
+  const brVideo = `/aktuelles/mediathek/${brId}`;
+  const brDoc = `/dokument/${brId}/A_-_15_00_00_00000001.html`;
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    if (url.pathname === `/gegenstand/${modern}`) {
+      return Response.json({
+        content: [
+          record(modern),
+          {
+            past_debates: [
+              // Shape 1: header DEBATTE_TEIL=2, children DEBATTE_TEIL=3 (like XXVIII/NRSITZ/35 5:1)
+              debate(5, 1, 'TOP 13-14', [
+                speaker(1, 'Gernot Darmann (F)', 501),
+                speaker(2, 'Andreas Minnich (V)', 502),
+              ]),
+              // Shape 2: repeated "TOP 5 ..." heading with DEBATTE_TEIL=2, no "Fortsetzung" (like XXVII/NRSITZ/249 5:1)
+              debate(6, 1, 'TOP 5', [
+                speaker(1, 'Agnes Sirkka Prammer (G)', 503),
+                speaker(2, 'Harald Troch (S)', 504),
+              ]),
+              // Negative: non-increasing DEBATTE_TEIL (2 then 2) must still reject
+              debate(7, 1, 'TOP 7', [
+                speaker(1, 'Eva Böhm (X)', 505),
+                speaker(2, 'Ada Gruber (Y)', 506),
+              ]),
+              // Negative: mismatched TOP on DEBATTE_TEIL=2 must still reject
+              debate(8, 1, 'TOP 8', [
+                speaker(1, 'Lia Maier (X)', 507),
+                speaker(2, 'Tom Klein (Y)', 508),
+              ]),
+            ],
+          },
+          {
+            progress: [
+              {
+                text: 'TOP 13-14 Asylrecht',
+                video: `${video}?DEBATTE=5`,
+                speeches: [turn('Gernot Darmann (FPÖ)', '10', '?DEBATTE=5&TS=1')],
+              },
+              {
+                text: 'Fortsetzung der Tagesordnung TOP 13-14',
+                video: null,
+                speeches: [],
+              },
+              {
+                text: 'Fortsetzung der Tagesordnung TOP 13-14',
+                video: `${video}?DEBATTE=5&DEBATTE_TEIL=2`,
+                speeches: [
+                  turn('Präsidium', '11', '?DEBATTE=5&DEBATTE_TEIL=3&TS=2'),
+                  turn('Andreas Minnich (ÖVP)', '12', '?DEBATTE=5&DEBATTE_TEIL=3&TS=3'),
+                ],
+              },
+              {
+                text: 'TOP 5 Justiz',
+                video: `${video}?DEBATTE=6`,
+                speeches: [turn('Agnes Sirkka Prammer (GRÜNE)', '20', '?DEBATTE=6&TS=4')],
+              },
+              {
+                text: 'TOP 5 Justiz',
+                video: `${video}?DEBATTE=6&DEBATTE_TEIL=2`,
+                speeches: [turn('Harald Troch (SPÖ)', '21', '?DEBATTE=6&DEBATTE_TEIL=2&TS=5')],
+              },
+              {
+                text: 'TOP 7 Beratung',
+                video: `${video}?DEBATTE=7&DEBATTE_TEIL=2`,
+                speeches: [turn('Eva Böhm (X)', '30', '?DEBATTE=7&DEBATTE_TEIL=2&TS=6')],
+              },
+              {
+                text: 'TOP 7 Beratung',
+                video: `${video}?DEBATTE=7&DEBATTE_TEIL=2`,
+                speeches: [turn('Ada Gruber (Y)', '31', '?DEBATTE=7&DEBATTE_TEIL=2&TS=7')],
+              },
+              {
+                text: 'TOP 8 Beratung',
+                video: `${video}?DEBATTE=8`,
+                speeches: [turn('Lia Maier (X)', '40', '?DEBATTE=8&TS=8')],
+              },
+              {
+                text: 'TOP 9 Fremde Debatte',
+                video: `${video}?DEBATTE=8&DEBATTE_TEIL=2`,
+                speeches: [turn('Tom Klein (Y)', '41', '?DEBATTE=8&DEBATTE_TEIL=2&TS=9')],
+              },
+            ],
+          },
+        ],
+      });
+    }
+    // Shape 3: empty part 1, speakers only in DEBATTE_TEIL=2 on non-TOP DA (like BR/BRSITZ/963 60:1)
+    return Response.json({
+      content: [
+        record(brId),
+        {
+          past_debates: [
+            {
+              id: 60,
+              part: 1,
+              type: 'DA',
+              top: null,
+              speeches: [
+                speaker(1, 'Günter Kovacs (S/B)', 601),
+                speaker(2, 'BM Mag. Gerhard Karner (V)', 602),
+              ],
+            },
+          ],
+        },
+        {
+          progress: [
+            { text: ' Dringliche Anfrage', video: `${brVideo}?DEBATTE=60`, speeches: [] },
+            {
+              text: ' Dringliche Anfrage',
+              video: `${brVideo}?DEBATTE=60&DEBATTE_TEIL=2`,
+              speeches: [
+                {
+                  texta: 'Franz Ebner, Vizepräsident des Bundesrates',
+                  video: `${brVideo}?DEBATTE=60&DEBATTE_TEIL=2`,
+                },
+                {
+                  texta: 'Günter Kovacs (SPÖ / Burgenland)',
+                  video: `${brVideo}?DEBATTE=60&DEBATTE_TEIL=2&TS=100`,
+                  protocol: { data: { links: [{ documents: [{ type: 'HTML', link: brDoc }] }] } },
+                },
+                {
+                  texta: 'Gerhard Karner, Bundesminister',
+                  video: `${brVideo}?DEBATTE=60&DEBATTE_TEIL=2&TS=200`,
+                  protocol: { data: { links: [{ documents: [{ type: 'HTML', link: brDoc }] }] } },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  const nr = await runToolContract(getSitting, {
+    url: `/gegenstand/${modern}`,
+    include_speakers: true,
+  });
+  expect(nr.structuredContent).toMatchObject({
+    agenda: [
+      {
+        id: '5:1',
+        speakers: [
+          { protocol_url: `${origin + document}/RN/10` },
+          {
+            protocol_url: `${origin + document}/RN/12`,
+            video_url: `${origin + video}?DEBATTE=5&DEBATTE_TEIL=3&TS=3`,
+          },
+        ],
+      },
+      {
+        id: '6:1',
+        speakers: [
+          { protocol_url: `${origin + document}/RN/20` },
+          {
+            protocol_url: `${origin + document}/RN/21`,
+            video_url: `${origin + video}?DEBATTE=6&DEBATTE_TEIL=2&TS=5`,
+          },
+        ],
+      },
+      {
+        id: '7:1',
+        speakers: [
+          { protocol_url: null, video_url: null },
+          { protocol_url: null, video_url: null },
+        ],
+      },
+      {
+        id: '8:1',
+        speakers: [
+          { protocol_url: null, video_url: null },
+          { protocol_url: null, video_url: null },
+        ],
+      },
+    ],
+    notices: [
+      'Some speech links could not be matched in agenda item 7:1.',
+      'Some speech links could not be matched in agenda item 8:1.',
+    ],
+  });
+  expect(contentText(nr)).toContain('/RN/12');
+  expect(contentText(nr)).toContain('/RN/21');
+
+  const br = await runToolContract(getSitting, {
+    chamber: 'BR',
+    number: 963,
+    agenda_item: '60:1',
+  });
+  expect(br.structuredContent).toMatchObject({
+    notices: [],
+    agenda: [
+      {
+        id: '60:1',
+        speakers: [
+          { name: 'Günter Kovacs (S/B)', protocol_url: origin + brDoc },
+          { name: 'BM Mag. Gerhard Karner (V)', protocol_url: origin + brDoc },
+        ],
+      },
+    ],
+  });
+  expect(contentText(br)).toContain(origin + brDoc);
+  expect(contentText(br)).not.toContain('could not be matched');
+});
+
+it('strips a single unlabeled opening Bundesrat committee rapporteur on TOP debates', async () => {
+  const brId = 'BR/BRSITZ/959';
+  const brVideo = `/aktuelles/mediathek/${brId}`;
+  const brTurn = (texta: string, filename: string, query: string) => ({
+    texta,
+    video: brVideo + query,
+    protocol: {
+      data: { links: [{ documents: [{ type: 'HTML', link: `/dokument/${brId}/${filename}` }] }] },
+    },
+  });
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : Response.json({
+          content: [
+            record(brId),
+            {
+              past_debates: [
+                // Opening rapporteur who does not speak from the floor
+                debate(1, 1, 'TOP 1', [
+                  speaker(1, 'Mag. Isabella Theuermann (F/K)', 501),
+                  speaker(2, 'Bernadette Geieregger, BA MSc (V/N)', 502),
+                ]),
+                // Opening rapporteur who ALSO speaks first from the floor (like BR/BRSITZ/959 19:1)
+                debate(19, 1, 'TOP 22', [
+                  speaker(1, 'Claudia Hauschildt-Buschberger (G/O)', 503),
+                  speaker(2, 'Michael Bernard (F/N)', 504),
+                ]),
+                // Rapporteur-only TOP with zero floor speakers (like BR/BRSITZ/959 11:1)
+                debate(11, 1, 'TOP 13', []),
+              ],
+            },
+            {
+              progress: [
+                {
+                  text: 'TOP 1 Informationsrecht',
+                  video: `${brVideo}?DEBATTE=1`,
+                  speeches: [
+                    brTurn(
+                      'Franz Ebner, Vizepräsident des Bundesrates',
+                      'A_-_01.html',
+                      '?DEBATTE=1',
+                    ),
+                    brTurn(
+                      'Viktoria Hutter (ÖVP / Niederösterreich)',
+                      'A_-_02.html',
+                      '?DEBATTE=1&TS=1',
+                    ),
+                    brTurn('Isabella Theuermann (FPÖ / Kärnten)', 'A_-_03.html', '?DEBATTE=1&TS=2'),
+                    brTurn(
+                      'Bernadette Geieregger (ÖVP / Niederösterreich)',
+                      'A_-_04.html',
+                      '?DEBATTE=1&TS=3',
+                    ),
+                  ],
+                },
+                {
+                  text: 'TOP 22 Doppelauftritt',
+                  video: `${brVideo}?DEBATTE=19`,
+                  speeches: [
+                    brTurn(
+                      'Claudia Hauschildt-Buschberger (GRÜNE / Oberösterreich)',
+                      'A_-_10.html',
+                      '?DEBATTE=19&TS=10',
+                    ),
+                    brTurn(
+                      'Claudia Hauschildt-Buschberger (GRÜNE / Oberösterreich)',
+                      'A_-_11.html',
+                      '?DEBATTE=19&TS=11',
+                    ),
+                    brTurn(
+                      'Michael Bernard (FPÖ / Niederösterreich)',
+                      'A_-_12.html',
+                      '?DEBATTE=19&TS=12',
+                    ),
+                  ],
+                },
+                {
+                  text: 'TOP 13 Nur Bericht',
+                  video: `${brVideo}?DEBATTE=11`,
+                  speeches: [
+                    brTurn(
+                      'Ernest Schwindsackl (ÖVP / Steiermark)',
+                      'A_-_20.html',
+                      '?DEBATTE=11&TS=20',
+                    ),
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+  );
+
+  const result = await runToolContract(getSitting, {
+    chamber: 'BR',
+    number: 959,
+    include_speakers: true,
+  });
+  expect(result.structuredContent).toMatchObject({
+    notices: [],
+    agenda: [
+      {
+        id: '1:1',
+        speakers: [
+          { protocol_url: `${origin}/dokument/${brId}/A_-_03.html` },
+          { protocol_url: `${origin}/dokument/${brId}/A_-_04.html` },
+        ],
+      },
+      {
+        id: '19:1',
+        speakers: [
+          { protocol_url: `${origin}/dokument/${brId}/A_-_11.html` },
+          { protocol_url: `${origin}/dokument/${brId}/A_-_12.html` },
+        ],
+      },
+      {
+        id: '11:1',
+        speakers: [],
+      },
+    ],
+  });
+  expect(contentText(result)).toContain('A_-_03.html');
+  expect(contentText(result)).toContain('A_-_11.html');
+  expect(contentText(result)).not.toContain('A_-_02.html');
+  expect(contentText(result)).not.toContain('A_-_10.html');
+  expect(contentText(result)).not.toContain('could not be matched');
+});
+
+it('accepts /sitzunghis/ sitting URLs and fetches canonical /gegenstand/ paths', async () => {
+  const nrId = 'XXVIII/NRSITZ/112';
+  const brId = 'BR/BRSITZ/982';
+  const br1rpId = 'BR1RP/BRSITZ/91';
+  const request = stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(url.pathname).not.toContain('/sitzunghis/');
+    if (url.pathname === `/gegenstand/${nrId}`)
+      return Response.json({ content: [record(nrId), null, null] });
+    if (url.pathname === `/gegenstand/${brId}`)
+      return Response.json({ content: [record(brId), null, null] });
+    expect(url.pathname + url.search).toBe(`/gegenstand/${br1rpId}?json=TRUE`);
+    return Response.json({
+      content: [
+        { ...record(br1rpId), nr_gp_code: 'II', einlangen: '1925-07-08T00:00:00' },
+        null,
+        null,
+      ],
+    });
+  });
+
+  for (const [alias, id] of [
+    [`/sitzunghis/${nrId}`, nrId],
+    [`${origin}/sitzunghis/${brId}/`, brId],
+    [`/sitzunghis/${br1rpId}`, br1rpId],
+  ] as const) {
+    const res = await runToolContract(getSitting, { url: alias });
+    expect(res.structuredContent).toMatchObject({
+      id,
+      url: `${origin}/gegenstand/${id}`,
+      found: true,
+    });
+    expect(contentText(res)).toContain(`${origin}/gegenstand/${id}`);
+  }
+  const bad = await runToolContract(getSitting, { url: '/sitzunghis/BR1RP/NRSITZ/91' });
+  expect(bad.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.ValidationError, data: { reason: 'invalid_identifier' } },
+  });
+  expect(request).toHaveBeenCalledTimes(4);
+});
+
+it('reports withheld delisted sitting links scoped to the returned response without leaking URLs', async () => {
+  const id = 'XXVIII/NRSITZ/63';
+  const docBase = `/dokument/${id}`;
+  const vidBase = `/aktuelles/mediathek/${id}`;
+  const delistedDocA = `${docBase}/TO_16604143.pdf`;
+  const delistedDocB = `${docBase}/TO_16604143.html`;
+  const delistedDocC = `${docBase}/A_-_00_00_00_00900731.pdf`;
+  const delistedDocD = `${docBase}/A_-_00_00_00_00900731.html`;
+  const delistedDocE = `${docBase}/Antragsliste.pdf`;
+  const delistedDocF = `${docBase}/fname_1734445.pdf`;
+  const delistedDocG = `${docBase}/fnameorig_1734445.html`;
+  const delistedPress = '/aktuelles/pk/jahr_2026/pk0099';
+  const delistedRelation = '/gegenstand/XXVIII/I/999';
+  const delistedVideo = `${vidBase}?DEBATTE=2&TS=200`;
+
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') {
+      return robots(`${docBase}/`, delistedPress, delistedRelation);
+    }
+    if (url.pathname === `/gegenstand/${id}`) {
+      return Response.json({
+        content: [
+          {
+            ...record(id),
+            agenda: [
+              {
+                title: 'Tagesordnung',
+                documents: [
+                  { link: delistedDocA, type: 'PDF' },
+                  { link: delistedDocB, type: 'HTML' },
+                ],
+              },
+              {
+                title: 'Inhaltsverzeichnis',
+                documents: [
+                  { link: delistedDocC, type: 'PDF' },
+                  { link: delistedDocD, type: 'HTML' },
+                ],
+              },
+              { title: 'Antragsliste', documents: [{ link: delistedDocE, type: 'PDF' }] },
+              // Licensing-excluded written question and invalid foreign link must NEVER increment withheld
+              {
+                title: 'Schriftliche Anfrage 1/J',
+                documents: [{ link: `${docBase}/fname_999.html`, type: 'HTML' }],
+              },
+              {
+                title: 'Ungültig',
+                documents: [{ link: 'https://example.invalid/doc.pdf', type: 'PDF' }],
+              },
+            ],
+            // Duplicate of Inhaltsverzeichnis — must not double-count
+            stdocuments: [
+              {
+                title: 'Inhaltsverzeichnis',
+                documents: [
+                  { link: delistedDocC, type: 'PDF' },
+                  { link: delistedDocD, type: 'HTML' },
+                ],
+              },
+            ],
+            documents: [
+              {
+                title: 'Zuweisungsmitteilung',
+                documents: [
+                  { link: delistedDocF, type: 'PDF' },
+                  { link: delistedDocG, type: 'HTML' },
+                ],
+              },
+            ],
+            correspondence: [
+              {
+                title: 'Erlaubte Aussendung',
+                url: '/aktuelles/pk/jahr_2026/pk0024',
+                date: '2026-01-21',
+              },
+              { title: 'Delistete Aussendung', url: delistedPress, date: '2026-01-21' },
+            ],
+          },
+          {
+            past_debates: [
+              {
+                ...debate(1, 1, 'TOP 1', [
+                  speaker(1, 'Eva Böhm (X)', 501),
+                  speaker(2, 'Ada Gruber (Y)', 502),
+                ]),
+                agenda: [
+                  { ityp: 'I', zitation: '999 d.B.', text: 'Vorlage', url: delistedRelation },
+                  // Statement is licensing-excluded -> never counted even if delisted
+                  { ityp: 'SN', zitation: '1/SN', text: 'Stellungnahme', url: delistedRelation },
+                ],
+              },
+              debate(2, 1, 'TOP 2', [speaker(1, 'Egon Pichler (Z)', 503)]),
+            ],
+          },
+          {
+            progress: [
+              {
+                text: 'TOP 1 Beratung',
+                video: `${vidBase}?DEBATTE=1`,
+                speeches: [
+                  {
+                    texta: 'Eva Böhm (X)',
+                    video: `${vidBase}?DEBATTE=1&TS=100`,
+                    protocol: {
+                      data: {
+                        links: [
+                          {
+                            documents: [{ type: 'HTML', link: `${docBase}/A_-_09_00_00_001.html` }],
+                          },
+                        ],
+                      },
+                    },
+                  },
+                  {
+                    texta: 'Ada Gruber (Y)',
+                    video: `${vidBase}?DEBATTE=1&TS=101`,
+                    protocol: {
+                      data: {
+                        links: [
+                          {
+                            documents: [{ type: 'HTML', link: `${docBase}/A_-_09_05_00_002.html` }],
+                          },
+                        ],
+                      },
+                    },
+                  },
+                ],
+              },
+              {
+                text: 'TOP 2 Beratung',
+                video: `${vidBase}?DEBATTE=2`,
+                speeches: [
+                  {
+                    texta: 'Egon Pichler (Z)',
+                    video: delistedVideo,
+                    protocol: {
+                      data: {
+                        links: [
+                          {
+                            documents: [{ type: 'HTML', link: `${docBase}/A_-_10_00_00_003.html` }],
+                          },
+                        ],
+                      },
+                    },
+                  },
+                ],
+              },
+            ],
+          },
+        ],
+      });
+    }
+    if (url.pathname === `/gegenstand/${modern}`) {
+      return Response.json({ content: [record(modern), null, null] });
+    }
+    return new Response(null, { status: 404 });
+  });
+
+  // Outline: 7 unique docs + 1 press + 1 relation in agenda = 9 withheld
+  const outline = await runToolContract(getSitting, { url: `/gegenstand/${id}` });
+  expect(outline.structuredContent).toMatchObject({
+    found: true,
+    documents: [],
+    withheld: 9,
+    withheld_reason: 'delisted',
+    press: [{ title: 'Erlaubte Aussendung' }],
+    agenda: [{ id: '1:1', relations: [{ citation: '999 d.B.', url: null }] }, { id: '2:1' }],
+  });
+  expect(
+    getSitting.output
+      .parse(outline.structuredContent)
+      .notices?.some((n) => /delisted|withheld/i.test(n)),
+  ).toBe(true);
+  expect(JSON.stringify(outline.structuredContent)).not.toContain(docBase);
+  expect(JSON.stringify(outline.structuredContent)).not.toContain(delistedPress);
+  expect(JSON.stringify(outline.structuredContent)).not.toContain(delistedRelation);
+  expect(contentText(outline)).toContain('withheld: 9');
+  expect(contentText(outline)).toContain('withheld_reason: delisted');
+  expect(contentText(outline)).not.toContain(docBase);
+
+  // Scoped agenda_item 2:1 (no delisted relation in 2:1, 1 delisted protocol_url, video preserved):
+  // 7 docs + 1 press + 1 speaker protocol_url = 9
+  const scoped = await runToolContract(getSitting, {
+    url: `/gegenstand/${id}`,
+    agenda_item: '2:1',
+  });
+  expect(scoped.structuredContent).toMatchObject({
+    found: true,
+    withheld: 9,
+    withheld_reason: 'delisted',
+    agenda: [
+      {
+        id: '2:1',
+        speakers: [
+          { name: 'Egon Pichler (Z)', protocol_url: null, video_url: origin + delistedVideo },
+        ],
+      },
+    ],
+  });
+  expect(contentText(scoped)).toContain(origin + delistedVideo);
+  expect(contentText(scoped)).not.toContain(docBase);
+
+  // Full detail mode: 7 docs + 1 press + 1 relation + 3 speaker protocol_urls = 12
+  const detail = await runToolContract(getSitting, {
+    url: `/gegenstand/${id}`,
+    include_speakers: true,
+  });
+  expect(detail.structuredContent).toMatchObject({
+    found: true,
+    withheld: 12,
+    withheld_reason: 'delisted',
+  });
+  expect(contentText(detail)).toContain('withheld: 12');
+
+  // Clean sitting (found: true, 0 delisted) -> withheld: 0, no withheld_reason
+  const clean = await runToolContract(getSitting, { url: `/gegenstand/${modern}` });
+  expect(clean.structuredContent).toMatchObject({ found: true, withheld: 0 });
+  expect(clean.structuredContent).not.toHaveProperty('withheld_reason');
+  expect(contentText(clean)).toContain('withheld: 0');
+  expect(contentText(clean)).not.toContain('withheld_reason');
+
+  // found: false -> omits both withheld and withheld_reason
+  const missing = await runToolContract(getSitting, { url: '/gegenstand/XXVIII/NRSITZ/999' });
+  expect(missing.structuredContent).toMatchObject({ found: false, reason: 'not_found' });
+  expect(missing.structuredContent).not.toHaveProperty('withheld');
+  expect(missing.structuredContent).not.toHaveProperty('withheld_reason');
+});
+
+it('counts delisted speaker video_url links and rejects backwards child DEBATTE_TEIL on sole debates', async () => {
+  const sittingId = 'XXVIII/NRSITZ/64';
+  const docBase = `/dokument/${sittingId}`;
+  const vidBase = `/aktuelles/mediathek/${sittingId}`;
+  const blockedVideo = `${vidBase}?DEBATTE=1&TS=100`;
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots(`${vidBase}`);
+    return Response.json({
+      content: [
+        {
+          title: '64. Sitzung des Nationalrats vom 1. Mai 2026',
+          zitation: '64/NRSITZ',
+          inr: 64,
+          ityp: 'NRSITZ',
+          gp_code: 'XXVIII',
+          nr_gp_code: 'XXVIII',
+          einlangen: '2026-05-01T00:00:00',
+        },
+        {
+          past_debates: [
+            {
+              id: 1,
+              part: 1,
+              type: 'ND',
+              top: 'TOP 1',
+              starttime: '2026-05-01T09:00:00',
+              speeches: [[1, 'fertig', 'Anna Huber (V)', 101, 0, 'p', '09:01', '3:00', 5, '*']],
+            },
+            {
+              id: 2,
+              part: 1,
+              type: 'ND',
+              top: 'TOP 2',
+              starttime: '2026-05-01T10:00:00',
+              speeches: [
+                [1, 'fertig', 'Berta Novak (S)', 102, 0, 'p', '10:01', '3:00', 5, '*'],
+                [2, 'fertig', 'Carl Berger (F)', 103, 0, 'c', '10:05', '3:00', 5, '*'],
+              ],
+            },
+          ],
+        },
+        {
+          progress: [
+            {
+              text: 'TOP 1 Beratung',
+              video: `${vidBase}?DEBATTE=1`,
+              speeches: [
+                {
+                  texta: 'Anna Huber (ÖVP)',
+                  video: blockedVideo,
+                  protocol: {
+                    data: {
+                      links: [
+                        { documents: [{ type: 'HTML', link: `${docBase}/A_-_09_01_00_001.html` }] },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+            {
+              text: 'TOP 2 Beratung',
+              video: `${vidBase}?DEBATTE=2&DEBATTE_TEIL=3`,
+              speeches: [
+                {
+                  texta: 'Berta Novak (SPÖ)',
+                  video: `${vidBase}?DEBATTE=2&DEBATTE_TEIL=2&TS=200`,
+                  protocol: {
+                    data: {
+                      links: [
+                        { documents: [{ type: 'HTML', link: `${docBase}/A_-_10_01_00_002.html` }] },
+                      ],
+                    },
+                  },
+                },
+                {
+                  texta: 'Carl Berger (FPÖ)',
+                  video: `${vidBase}?DEBATTE=2&DEBATTE_TEIL=2&TS=250`,
+                  protocol: {
+                    data: {
+                      links: [
+                        { documents: [{ type: 'HTML', link: `${docBase}/A_-_10_05_00_003.html` }] },
+                      ],
+                    },
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    });
+  });
+
+  const top1 = await runToolContract(getSitting, {
+    url: `/gegenstand/${sittingId}`,
+    agenda_item: '1:1',
+  });
+  expect(top1.structuredContent).toMatchObject({
+    found: true,
+    withheld: 1,
+    withheld_reason: 'delisted',
+    agenda: [
+      {
+        id: '1:1',
+        speakers: [
+          {
+            name: 'Anna Huber (V)',
+            protocol_url: `${origin}${docBase}/A_-_09_01_00_001.html`,
+            video_url: null,
+          },
+        ],
+      },
+    ],
+  });
+  expect(contentText(top1)).not.toContain(vidBase);
+  expect(contentText(top1)).toContain('1 delisted link was withheld');
+
+  // Backwards child DEBATTE_TEIL (header=3, child=2) on a sole debate must be rejected with notice.
+  const top2 = await runToolContract(getSitting, {
+    url: `/gegenstand/${sittingId}`,
+    agenda_item: '2:1',
+  });
+  expect(top2.structuredContent).toMatchObject({
+    found: true,
+    withheld: 0,
+    notices: ['Some speech links could not be matched in agenda item 2:1.'],
+    agenda: [
+      {
+        id: '2:1',
+        speakers: [
+          { name: 'Berta Novak (S)', protocol_url: null, video_url: null },
+          { name: 'Carl Berger (F)', protocol_url: null, video_url: null },
+        ],
+      },
+    ],
+  });
+});

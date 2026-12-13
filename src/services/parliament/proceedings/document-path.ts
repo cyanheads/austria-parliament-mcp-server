@@ -15,11 +15,24 @@ const documentPattern =
   /^\/dokument\/([IVX]+|BR|BR1RP)\/([A-Z0-9-]+)\/([1-9]\d*)\/([A-Za-z0-9_-]+\.(?:html?|pdf))$/iu;
 const committeeAgendaPattern =
   /^\/dokument\/([IVX]+|BR)\/([A-Z0-9-]+)\/[1-9]\d*\/\d+\/(TO_\d+\.(?:html|pdf))$/iu;
-const rnAnchorPattern = /(?:#(?:RN\/)?|\/RN\/)(\d+(?:\.\d+)?)$/u;
-const speechAnchorPattern = /#(?:RU_(\d+)|R_(\d+)_\d+)$/u;
+const anchorPatterns = [
+  { prefix: 'rn', pattern: /(?:#(?:RN\/)?|\/RN\/)(\d+(?:\.\d+)?)$/u },
+  { prefix: 'ru', pattern: /#(?:RU_(\d+)|R_(\d+)_\d+)$/u },
+  { prefix: 'textobj', pattern: /#TEXTOBJ_(\d+)$/iu },
+  { prefix: 'seite', pattern: /#Seite_(\d+)(?:\.html?)?$/iu },
+] as const;
 const standardFile = /^(?:fname(?:orig)?|imfname)_\d+\.(?:html?|pdf)$/iu;
 const sittingFile =
   /^(?:(?:A_-_\d{2}_\d{2}_\d{2}_|TO_)\d+\.(?:html?|pdf)|SEITE_\d+\.html?|Antragsliste\.pdf)$/iu;
+
+function matchProtocolAnchor(supplied: string): { index: number; section: string } | null {
+  for (const { prefix, pattern } of anchorPatterns) {
+    const match = pattern.exec(supplied);
+    const id = match?.[1] ?? match?.[2];
+    if (match && id) return { index: match.index, section: `${prefix}-${id}` };
+  }
+  return null;
+}
 
 function isCommitteeAgendaPath(path: string): boolean {
   const match = committeeAgendaPattern.exec(path);
@@ -52,9 +65,7 @@ export function isLicensedDocumentPath(path: string): boolean {
 /** Normalize a document path and optional plenary protocol anchor without sending the anchor upstream. */
 export function documentPath(value: string) {
   const supplied = officialPath(value);
-  const rn = rnAnchorPattern.exec(supplied);
-  const speech = rn ? null : speechAnchorPattern.exec(supplied);
-  const anchor = rn ?? speech;
+  const anchor = matchProtocolAnchor(supplied);
   const rawPath = anchor ? supplied.slice(0, anchor.index) : supplied;
   if (!anchor && isCommitteeAgendaPath(rawPath)) {
     throw forbidden(
@@ -84,5 +95,5 @@ export function documentPath(value: string) {
       reason: 'invalid_identifier',
     });
   }
-  return { path, rn: rn?.[1] ?? null, ru: speech?.[1] ?? speech?.[2] ?? null };
+  return { path, anchorSection: anchor?.section ?? null };
 }

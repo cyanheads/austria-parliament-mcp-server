@@ -41,7 +41,7 @@ function parseJson(text: string): unknown {
   }
 }
 function canonical(path: string) {
-  return path.replace(/^\/sitzung\//, '/gegenstand/').replace(/\/$/, '');
+  return path.replace(/^\/sitzung(?:his)?\//, '/gegenstand/').replace(/\/$/, '');
 }
 function parseDelistings(text: string): Delistings {
   const paths = new Set<string>();

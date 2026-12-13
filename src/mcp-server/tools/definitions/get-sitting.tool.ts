@@ -157,9 +157,19 @@ export const getSitting = tool('atparl_get_sitting', {
       .optional()
       .describe('Related parliamentary press coverage.'),
     notices: z
-      .array(z.string().describe('Speech protocol availability or alignment notice.'))
+      .array(z.string().describe('Speech protocol availability, alignment, or delisting notice.'))
       .optional()
-      .describe('Known gaps in the sitting history.'),
+      .describe('Known gaps or withheld links in the sitting history.'),
+    withheld: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe('Delisted links withheld from this response under Parliament’s robots policy.'),
+    withheld_reason: z
+      .literal('delisted')
+      .optional()
+      .describe('Reason links were withheld from this response.'),
     source: z
       .object({
         url: z.string().describe('Official data source URL.'),

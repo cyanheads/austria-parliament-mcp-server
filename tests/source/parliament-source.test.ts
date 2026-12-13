@@ -250,3 +250,38 @@ it('follows an allowed sitting alias and returns null for a canonical HTML 404',
   });
   expect(request).toHaveBeenCalledTimes(3);
 });
+
+it('unifies /sitzunghis/ with /gegenstand/ and /sitzung/ in delistings and redirect validation', async () => {
+  const request = vi.fn<typeof fetch>(async (input) => {
+    const url = new URL(String(input));
+    if (url.pathname === '/robots.txt') {
+      return robots('/sitzunghis/XXVIII/NRSITZ/52/', '/gegenstand/BR/BRSITZ/983');
+    }
+    if (url.pathname === '/gegenstand/XXVIII/NRSITZ/112') {
+      return new Response(null, {
+        status: 307,
+        headers: { location: '/sitzunghis/XXVIII/NRSITZ/112?json=TRUE' },
+      });
+    }
+    expect(url.href).toBe(`${origin}/sitzunghis/XXVIII/NRSITZ/112?json=TRUE`);
+    return Response.json({ content: [{ title: 'Sitting 112' }] });
+  });
+  const source = new ParliamentSource(request);
+  const signal = new AbortController().signal;
+  const policy = await source.delistings(signal);
+  expect(policy.blocked('/gegenstand/XXVIII/NRSITZ/52')).toBe(true);
+  expect(policy.blocked('/sitzung/XXVIII/NRSITZ/52')).toBe(true);
+  expect(policy.blocked('/sitzunghis/XXVIII/NRSITZ/52')).toBe(true);
+  expect(policy.blocked('/sitzunghis/BR/BRSITZ/983')).toBe(true);
+  expect(policy.blocked('/sitzunghis/XXVIII/NRSITZ/112')).toBe(false);
+  await expect(source.page('/gegenstand/XXVIII/NRSITZ/52', signal)).rejects.toMatchObject({
+    data: { reason: 'delisted' },
+  });
+  await expect(source.page('/sitzunghis/XXVIII/NRSITZ/112', signal)).rejects.toMatchObject({
+    data: { reason: 'invalid_identifier' },
+  });
+  await expect(source.page('/gegenstand/XXVIII/NRSITZ/112', signal)).resolves.toMatchObject({
+    content: [{ title: 'Sitting 112' }],
+  });
+  expect(request).toHaveBeenCalledTimes(3);
+});

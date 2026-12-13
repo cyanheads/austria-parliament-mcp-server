@@ -37,7 +37,9 @@ export function trySittingPath(value: string) {
   const path = literalPath(value);
   if (!path) return;
   const match =
-    /^\/(?:gegenstand|sitzung)\/([IVX]+|BR|BR1RP)\/(NRSITZ|BRSITZ)\/([1-9]\d*)\/?$/u.exec(path);
+    /^\/(?:gegenstand|sitzung|sitzunghis)\/([IVX]+|BR|BR1RP)\/(NRSITZ|BRSITZ)\/([1-9]\d*)\/?$/u.exec(
+      path,
+    );
   const period = match?.[1];
   const family = match?.[2];
   const number = Number(match?.[3]);

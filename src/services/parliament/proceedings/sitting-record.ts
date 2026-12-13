@@ -95,13 +95,11 @@ function restrictedLabel(value: string | null | undefined) {
   return !!value && (containsRestrictedLabel(value) || containsRestrictedLabel(textOf(value)));
 }
 
-function safeUrl(value: string | null | undefined, policy: Delistings, pathname: RegExp) {
+function eligibleUrl(value: string | null | undefined, pathname: RegExp) {
   const url = value && absoluteUrl(value);
   if (!url) return null;
   const parsed = new URL(url);
-  return parsed.origin === ORIGIN && pathname.test(parsed.pathname) && !policy.blocked(url)
-    ? url
-    : null;
+  return parsed.origin === ORIGIN && pathname.test(parsed.pathname) ? url : null;
 }
 
 function surname(displayName: string): string {
@@ -170,6 +168,7 @@ function speakingTurns(entries: Progress[], speakers: z.infer<typeof tupleSchema
 
 function assignProgress(debates: Debate[], progress: Progress[], videoPath: RegExp) {
   const assigned = new Map<string, Progress[]>();
+  const assignedLastPart = new Map<string, number>();
   const unassigned = new Set<string>();
   const debateIds = new Set(debates.map(({ id, part }) => debateKey(id, part)));
   for (const entry of progress) {
@@ -196,6 +195,7 @@ function assignProgress(debates: Debate[], progress: Progress[], videoPath: RegE
         : undefined;
     // The record sometimes aggregates all protocol parts into its only agenda entry for that TOP.
     const sole = candidates.length === 1 ? candidates[0] : undefined;
+    const soleContinuation = Boolean(key && sole && key.part > sole.part);
     const unmatched =
       !key && continuation
         ? candidates.filter(({ id, part }) => !assigned.has(debateKey(id, part)))
@@ -214,34 +214,53 @@ function assignProgress(debates: Debate[], progress: Progress[], videoPath: RegE
       );
     const debate =
       exact ??
-      (continuation && sole?.top === continuation ? sole : matchesOrdered ? ordered : undefined);
+      (soleContinuation
+        ? sole
+        : continuation && sole?.top === continuation
+          ? sole
+          : matchesOrdered
+            ? ordered
+            : undefined);
+    const keyMismatch =
+      explicit &&
+      childKey &&
+      (explicit.id !== childKey.id ||
+        (sole ? childKey.part < explicit.part : explicit.part !== childKey.part));
     if (
       !debate ||
       (top && debate.top && top !== debate.top) ||
       siblingKeys.size > 1 ||
-      (explicit &&
-        childKey &&
-        debateKey(explicit.id, explicit.part) !== debateKey(childKey.id, childKey.part))
+      keyMismatch
     ) {
       for (const candidate of candidates) unassigned.add(debateKey(candidate.id, candidate.part));
       continue;
     }
     const id = debateKey(debate.id, debate.part);
     const existing = assigned.get(id) ?? [];
+    const lastPart = assignedLastPart.get(id);
     if (
-      ((!explicit && !childKey) || key?.part !== debate.part) &&
+      !soleContinuation &&
+      key?.part !== debate.part &&
       existing.length === 0 &&
       !matchesOrdered
     ) {
       unassigned.add(id);
       continue;
     }
-    if (existing.length && !continuation) {
-      unassigned.add(id);
-      continue;
+    if (existing.length) {
+      if (key) {
+        if (lastPart === undefined || key.part <= lastPart) {
+          unassigned.add(id);
+          continue;
+        }
+      } else if (!continuation) {
+        unassigned.add(id);
+        continue;
+      }
     }
     existing.push(entry);
     assigned.set(id, existing);
+    if (key) assignedLastPart.set(id, key.part);
   }
   return { assigned, unassigned };
 }
@@ -272,6 +291,15 @@ export function projectSitting(
   );
   const videoPath = new RegExp(`^/aktuelles/mediathek/${identity.id}/?$`, 'u');
   const seen = new Set<string>();
+  let withheld = 0;
+  function checkUrl(value: string | null | undefined, pathname: RegExp, countIfBlocked: boolean) {
+    const candidate = eligibleUrl(value, pathname);
+    if (candidate !== null && policy.blocked(candidate)) {
+      if (countIfBlocked) withheld++;
+      return null;
+    }
+    return candidate;
+  }
   const documents = [
     ...(record.agenda ?? []),
     ...(record.stdocuments ?? []),
@@ -280,9 +308,13 @@ export function projectSitting(
     if (restrictedLabel(group.title) || group.documents.some(({ link }) => restrictedTarget(link)))
       return [];
     const links = group.documents.flatMap((document) => {
-      const url = safeUrl(document.link, policy, documentPath);
+      const url = eligibleUrl(document.link, documentPath);
       if (!url || !isLicensedDocumentPath(new URL(url).pathname) || seen.has(url)) return [];
       seen.add(url);
+      if (policy.blocked(url)) {
+        withheld++;
+        return [];
+      }
       return [{ url, format: document.type }];
     });
     return links.length ? [{ title: group.title ? textOf(group.title) : null, links }] : [];
@@ -297,6 +329,7 @@ export function projectSitting(
     );
   const agenda = debates.map((debate, index) => {
     const id = debateKey(debate.id, debate.part);
+    const inScope = agendaItem === undefined || agendaItem === id;
     let restricted = restrictedLabel(debate.text) || restrictedLabel(debate.typetext);
     const relations = (debate.agenda ?? []).flatMap((relation) => {
       const target = relation.url ? restrictedTarget(relation.url) : null;
@@ -312,16 +345,17 @@ export function projectSitting(
           ? rawCitation
           : (target?.citation ?? null)
         : rawCitation;
+      const url =
+        hasRestrictedReference && !target?.citation
+          ? null
+          : checkUrl(relation.url, /^\/gegenstand\//u, inScope);
       return [
         {
           citation,
           label: hasRestrictedReference
             ? (citation ?? 'Anfrage / Beantwortung')
             : textOf(relation.text),
-          url:
-            hasRestrictedReference && !target?.citation
-              ? null
-              : safeUrl(relation.url, policy, /^\/gegenstand\//u),
+          url,
         },
       ];
     });
@@ -344,15 +378,26 @@ export function projectSitting(
       return debate.speeches == null ? entry : { ...entry, speaker_count: debate.speeches.length };
     }
     const speakers = debate.speeches ?? [];
-    const sources = speakingTurns(alignmentByDebate.assigned.get(id) ?? [], speakers);
-    const firstMismatch = speakers.findIndex((speaker, speakerIndex) => {
-      const source = sources[speakerIndex];
-      const speakerSurname = surname(speaker[2]);
-      return !source || !speakerSurname || speakerSurname !== surname(source.texta);
-    });
+    const rawSources = speakingTurns(alignmentByDebate.assigned.get(id) ?? [], speakers);
+    const mismatchAt = (turns: typeof rawSources) =>
+      speakers.findIndex((speaker, speakerIndex) => {
+        const source = turns[speakerIndex];
+        const speakerSurname = surname(speaker[2]);
+        return !source || !speakerSurname || speakerSurname !== surname(source.texta);
+      });
     const unassigned = alignmentByDebate.unassigned.has(id);
+    const initialMismatch = mismatchAt(rawSources);
+    const shifted = rawSources.slice(1);
+    const stripOpeningRapporteur =
+      !unassigned &&
+      identity.chamber === 'BR' &&
+      entry.top !== null &&
+      rawSources.length === speakers.length + 1 &&
+      (speakers.length === 0 || (initialMismatch >= 0 && mismatchAt(shifted) < 0));
+    const sources = stripOpeningRapporteur ? shifted : rawSources;
+    const firstMismatch = stripOpeningRapporteur ? -1 : initialMismatch;
     const hasMismatch = unassigned || sources.length !== speakers.length || firstMismatch >= 0;
-    if (progress.length && hasMismatch && (agendaItem === undefined || agendaItem === id))
+    if (progress.length && hasMismatch && inScope)
       notices.push(`Some speech links could not be matched in agenda item ${id}.`);
     return {
       ...entry,
@@ -376,24 +421,28 @@ export function projectSitting(
           start_local: start,
           duration_seconds: durationSeconds(duration),
           limit_minutes: limit,
-          protocol_url: safeUrl(html?.link, policy, documentPath),
-          video_url: safeUrl(source?.video, policy, videoPath),
+          protocol_url: checkUrl(html?.link, documentPath, inScope),
+          video_url: checkUrl(source?.video, videoPath, inScope),
         };
       }),
     };
   });
   const press = (record.correspondence ?? []).flatMap(({ title, url: href, date: published }) => {
-    const url = safeUrl(href, policy, /^\/aktuelles\/pk\//u);
-    return url
-      ? [
-          {
-            title: restrictedLabel(title) ? null : textOf(title),
-            date: isoDate(published),
-            url,
-          },
-        ]
-      : [];
+    const url = checkUrl(href, /^\/aktuelles\/pk\//u, true);
+    if (!url) return [];
+    return [
+      {
+        title: restrictedLabel(title) ? null : textOf(title),
+        date: isoDate(published),
+        url,
+      },
+    ];
   });
+  if (withheld > 0) {
+    notices.push(
+      `${withheld} delisted ${withheld === 1 ? 'link was' : 'links were'} withheld under Parliament’s robots policy.`,
+    );
+  }
   return {
     id: identity.id,
     number: identity.number,
@@ -406,5 +455,7 @@ export function projectSitting(
     agenda,
     press,
     notices,
+    withheld,
+    ...(withheld > 0 ? { withheld_reason: 'delisted' as const } : {}),
   };
 }

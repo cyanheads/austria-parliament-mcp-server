@@ -872,3 +872,192 @@ it('keeps non-RN headings inside open RN sections and renders <br> headings on o
   });
   expect(contentText(rn623)).toContain('mehrheitlich angenommen.');
 });
+
+it.each([
+  '/dokument/XXVII/I/2238/fnameorig_1627077.html#TEXTOBJ_305488',
+  '/dokument/XXVII/NRSITZ/233/imfname_1627077.pdf#TEXTOBJ_305488',
+  '/dokument/XXV/I/1500/fnameorig_635030.html#Seite_0071.html',
+  '/dokument/XXV/NRSITZ/165/imfname_635030.pdf#Seite_0071.html',
+  '/dokument/XXVII/NRSITZ/233/fnameorig_1627077.html#TEXTOBJ_',
+  '/dokument/XXVII/NRSITZ/233/fnameorig_1627077.html#Seite_0071.pdf',
+  '/dokument/XXVIII/A-VF/1/00938/TO_16964577.html#TEXTOBJ_305488',
+])('rejects invalid or non-protocol stage anchor %s before fetching', async (url) => {
+  const request = stubParliament(() => {
+    throw new Error('Unexpected request');
+  });
+  const result = await runToolContract(getDocument, { url });
+  expect(result.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.ValidationError, data: { reason: 'invalid_identifier' } },
+  });
+  expect(request).not.toHaveBeenCalled();
+});
+
+it('resolves #TEXTOBJ_ and #Seite_ stage protocol fragments without altering default outlines', async () => {
+  const stageProtocol = '/dokument/XXVII/NRSITZ/233/fnameorig_1627077.html';
+  const fillerA = 'ä'.repeat(19800); // ~39,600 bytes -> fills section-1 almost to 40,000
+  const fillerB = 'ö'.repeat(3000); // ~6,000 bytes -> section-2 (merges with tail of section-1)
+  const fillerC = 'ü'.repeat(18000); // ~36,000 bytes -> section-3 (would exceed 40,000 if merged)
+  const body = `
+    <p>${fillerA}</p>
+    <p class="ZM"><a name="TEXTOBJ_305488"><span style="display:none">10.04.34</span></a>*****</p>
+    <p>${fillerB} Ende Abschnitt zwei.</p>
+    <p>${fillerC} Abschnitt drei.</p>
+    <p class="RB"><a name="RU_305478">10.10</a></p>
+    <p class="StandardRB"><a name="R_305478_1">Abgeordneter Max Muster (ÖVP)</a>: Erste Rede.</p>
+    <p class="MsoNormal"><a name="TEXTOBJ_315581"><span style="display:none">18.02.18</span></a></p>
+    <p class="MsoNormal"><b>Präsidentin Doris Bures:</b> Zu Wort ist dazu nun niemand mehr gemeldet. Die Debatte ist geschlossen.</p>
+    <p class="MsoNormal"><span>Als Berichterstatterin ist mir Frau Bundesrätin Viktoria Hutter namhaft gemacht. – Ich bitte um den Bericht. </span><a name="TEXTOBJ_316118"><i><span style="display:none">12.41.49</span></i></a></p>
+    <p class="MsoNormal"><b>Berichterstatterin Viktoria Hutter:</b> Ich bringe den Bericht des Ausschusses.</p>
+    <p class="RB"><a name="RU_305490">11.00</a></p>
+    <p class="StandardRB"><a name="R_305490_1">Abgeordnete Eva Beispiel (SPÖ)</a>: Zweite Rede.</p>
+    <a name="Seite_0071.html"></a><hr><span class="threecol">Nationalrat, XXV.GP / Seite 71</span><hr>
+    <p><a href="/dokument/XXV/J/11639/fname_1.html">RestrictedQuestionLeak</a></p>
+    <p><i>Die schriftliche Mitteilung hat folgenden Wortlaut:</i></p>
+    <p style="display:none"><a name="TEXTOBJ_999111">HiddenTextLeak</a></p>
+    <p>Sichtbarer Absatz nach verstecktem Anker.</p>
+    <p class="RB"><a name="RU_305499">12.00</a></p>
+    <p class="StandardRB"><a name="R_305499_1">Abgeordneter Karl Schluss (FPÖ)</a>: Letzte Rede.</p>
+    <a name="TEXTOBJ_999999"></a>
+  `;
+  const request = stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(url.pathname + url.search + url.hash).toBe(stageProtocol);
+    return html(body);
+  });
+
+  // Unselected outline has ZERO textobj-* or seite-* entries
+  const overview = await runToolContract(getDocument, { url: stageProtocol });
+  const outline = getDocument.output.parse(overview.structuredContent).outline ?? [];
+  expect(outline.map((s) => s.id)).toEqual([
+    'section-1',
+    'section-2',
+    'section-3',
+    'ru-305478',
+    'ru-305490',
+    'ru-305499',
+  ]);
+  expect(outline.some((s) => s.id.startsWith('textobj-') || s.id.startsWith('seite-'))).toBe(false);
+
+  // 1. Start-of-paragraph TEXTOBJ near end of section-1 merges non-anchored section-2 (<= 40KB),
+  //    stops before section-3 (> 40KB combined) -> next_section: 'section-3'
+  for (const input of [
+    { url: `${stageProtocol}#TEXTOBJ_305488` },
+    { url: `${stageProtocol}#textobj_305488`, section: 'textobj-305488' },
+    { url: stageProtocol, section: 'textobj-305488' },
+  ]) {
+    const res = await runToolContract(getDocument, input);
+    expect(res.structuredContent).toMatchObject({
+      found: true,
+      url: origin + stageProtocol,
+      section: {
+        id: 'textobj-305488',
+        rn: null,
+        url: `${origin}${stageProtocol}#TEXTOBJ_305488`,
+      },
+      markdown: expect.stringContaining('Ende Abschnitt zwei.'),
+      next_section: 'section-3',
+    });
+    const parsed = getDocument.output.parse(res.structuredContent);
+    expect(parsed.markdown).toMatch(/^\\\*\\\*\\\*\\\*\\\*/);
+    expect(parsed.markdown).not.toContain('Abschnitt drei.');
+    expect(parsed.markdown).not.toContain('10.04.34');
+    expect(contentText(res)).toContain('textobj-305488');
+    expect(contentText(res)).toContain('Ende Abschnitt zwei.');
+  }
+
+  // 2. Standalone hidden-timestamp TEXTOBJ attaches to following chair paragraph
+  const textobj2 = await runToolContract(getDocument, {
+    url: `${stageProtocol}#TEXTOBJ_315581`,
+  });
+  expect(textobj2.structuredContent).toMatchObject({
+    section: {
+      id: 'textobj-315581',
+      rn: null,
+      url: `${origin}${stageProtocol}#TEXTOBJ_315581`,
+    },
+    markdown: expect.stringMatching(
+      /^\*\*Präsidentin Doris Bures:\*\* Zu Wort ist dazu nun niemand mehr gemeldet\./,
+    ),
+    next_section: 'ru-305490',
+  });
+  expect(getDocument.output.parse(textobj2.structuredContent).markdown).not.toContain(
+    'Erste Rede.',
+  );
+  expect(contentText(textobj2)).toContain('Die Debatte ist geschlossen.');
+
+  // 3. End-of-paragraph TEXTOBJ attaches to the FOLLOWING rapporteur speech, not the preceding chair line
+  const textobj3 = await runToolContract(getDocument, {
+    url: `${stageProtocol}#TEXTOBJ_316118`,
+  });
+  expect(textobj3.structuredContent).toMatchObject({
+    section: {
+      id: 'textobj-316118',
+      rn: null,
+      url: `${origin}${stageProtocol}#TEXTOBJ_316118`,
+    },
+    markdown: expect.stringMatching(
+      /^\*\*Berichterstatterin Viktoria Hutter:\*\* Ich bringe den Bericht/,
+    ),
+    next_section: 'ru-305490',
+  });
+  expect(getDocument.output.parse(textobj3.structuredContent).markdown).not.toContain(
+    'Ich bitte um den Bericht',
+  );
+  expect(contentText(textobj3)).toContain('Ich bringe den Bericht');
+
+  // 4. #Seite_0071.html (and case-insensitive / extensionless variants) preserves zero-padding and strips restricted text
+  for (const input of [
+    { url: `${stageProtocol}#Seite_0071.html` },
+    { url: `${stageProtocol}#SEITE_0071.HTM` },
+    { url: `${stageProtocol}#seite_0071`, section: 'seite-0071' },
+    { url: stageProtocol, section: 'seite-0071' },
+  ]) {
+    const seite = await runToolContract(getDocument, input);
+    expect(seite.structuredContent).toMatchObject({
+      section: {
+        id: 'seite-0071',
+        rn: null,
+        url: `${origin}${stageProtocol}#Seite_0071.html`,
+      },
+      markdown: expect.stringContaining('Die schriftliche Mitteilung hat folgenden Wortlaut:'),
+      next_section: 'ru-305499',
+    });
+    expect(contentText(seite)).toContain('Seite 71');
+    expect(contentText(seite)).not.toMatch(/RestrictedQuestionLeak|HiddenTextLeak|Zweite Rede/);
+  }
+
+  // 5. Hidden parent display:none anchor preserved without leaking hidden text
+  const hidden = await runToolContract(getDocument, { url: `${stageProtocol}#TEXTOBJ_999111` });
+  expect(hidden.structuredContent).toMatchObject({
+    section: { id: 'textobj-999111', rn: null, url: `${origin}${stageProtocol}#TEXTOBJ_999111` },
+    markdown: 'Sichtbarer Absatz nach verstecktem Anker.',
+    next_section: 'ru-305499',
+  });
+  expect(contentText(hidden)).not.toContain('HiddenTextLeak');
+
+  // 6. Mismatched fragment vs section (including zero-padding mismatch) -> invalid_identifier before fetch
+  for (const input of [
+    { url: `${stageProtocol}#TEXTOBJ_305488`, section: 'textobj-315581' },
+    { url: `${stageProtocol}#Seite_0071.html`, section: 'seite-71' },
+    { url: `${stageProtocol}#Seite_0071.html`, section: 'ru-305490' },
+  ]) {
+    const mismatch = await runToolContract(getDocument, input);
+    expect(mismatch.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.ValidationError, data: { reason: 'invalid_identifier' } },
+    });
+  }
+
+  // 7. Absent or trailing-with-no-block anchor -> unknown_section
+  for (const input of [
+    { url: `${stageProtocol}#TEXTOBJ_404404` },
+    { url: `${stageProtocol}#Seite_9999.html` },
+    { url: `${stageProtocol}#TEXTOBJ_999999` },
+    { url: stageProtocol, section: 'textobj-404404' },
+  ]) {
+    const absent = await runToolContract(getDocument, input);
+    expect(absent.structuredContent).toMatchObject({
+      error: { code: JsonRpcErrorCode.ValidationError, data: { reason: 'unknown_section' } },
+    });
+  }
+  expect(request).toHaveBeenCalledTimes(2);
+});

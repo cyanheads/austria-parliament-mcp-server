@@ -9,6 +9,7 @@ import {
   documentSections,
   markdownSize,
   readDocument,
+  selectDocumentSection,
 } from '../../../services/parliament/proceedings/document-markdown.js';
 import { documentPath } from '../../../services/parliament/proceedings/document-path.js';
 import { getSource } from '../../../services/parliament/source.js';
@@ -16,7 +17,7 @@ import { getSource } from '../../../services/parliament/source.js';
 const sectionSchema = z
   .object({
     id: z.string().describe('Section selector for atparl_get_document.'),
-    label: z.string().describe('Heading, RN or speech label, or positional label.'),
+    label: z.string().describe('Heading, RN, speech, stage protocol anchor, or positional label.'),
     rn: z
       .string()
       .nullable()
@@ -25,7 +26,7 @@ const sectionSchema = z
       ),
     url: z
       .string()
-      .describe('Document URL, including the source anchor for an RN or speech section.'),
+      .describe('Document URL, including the source anchor for an anchored protocol section.'),
     size_bytes: z
       .number()
       .int()
@@ -37,16 +38,16 @@ const sectionSchema = z
 /** Read an eligible document, or return navigable section selectors for a long body. */
 export const getDocument = tool('atparl_get_document', {
   description:
-    'Read eligible Austrian parliamentary HTML documents as Markdown or confirm that a PDF exists. For long documents, choose a section from the returned outline or use a Randnummer (RN) or speech (#RU_ / #R_) anchor to read a plenary protocol section.',
+    'Read eligible Austrian parliamentary HTML documents as Markdown or confirm that a PDF exists. For long documents, choose a section from the returned outline or use a Randnummer (RN), speech (#RU_ / #R_), or stage protocol (#TEXTOBJ_ / #Seite_) anchor to read a plenary protocol section.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({
     url: z
       .string()
       .describe(
-        'Official Parliament document URL or /dokument/ path from another tool. An HTML plenary protocol may include an RN anchor (such as #130) or a speech anchor (such as #RU_315527 or #R_315541_3).',
+        'Official Parliament document URL or /dokument/ path from another tool. An HTML plenary protocol may include an RN anchor (such as #130), a speech anchor (such as #RU_315527 or #R_315541_3), or a stage protocol anchor (such as #TEXTOBJ_305488 or #Seite_0071.html).',
       ),
     section: blankAsUnset(z.string()).describe(
-      'Section ID from outline or next_section (such as rn-130, ru-315527, or section-1). If url has a protocol anchor, the supplied section must match it.',
+      'Section ID from outline or next_section (such as rn-130, ru-315527, textobj-305488, seite-0071, or section-1). If url has a protocol anchor, the supplied section must match it.',
     ),
   }),
   output: z.object({
@@ -112,8 +113,7 @@ export const getDocument = tool('atparl_get_document', {
     },
   ],
   async handler(input, ctx) {
-    const { path, rn, ru } = documentPath(input.url);
-    const anchorSection = rn ? `rn-${rn}` : ru ? `ru-${ru}` : null;
+    const { path, anchorSection } = documentPath(input.url);
     if (anchorSection && input.section !== undefined && input.section !== anchorSection) {
       throw ctx.fail(
         'invalid_identifier',
@@ -149,12 +149,10 @@ export const getDocument = tool('atparl_get_document', {
     const selected = input.section ?? anchorSection;
     if (!selected && size_bytes <= DOCUMENT_MAX_BYTES)
       return { url, source: markdownSource, found: true, markdown, size_bytes };
-    const sections = documentSections(blocks, url);
     if (selected) {
-      const index = sections.findIndex(({ id }) => id === selected);
-      const section = sections[index];
-      if (!section) throw ctx.fail('unknown_section');
-      const { markdown: sectionMarkdown, ...entry } = section;
+      const match = selectDocumentSection(blocks, url, selected);
+      if (!match) throw ctx.fail('unknown_section');
+      const { markdown: sectionMarkdown, ...entry } = match.section;
       return {
         url,
         source: markdownSource,
@@ -162,9 +160,10 @@ export const getDocument = tool('atparl_get_document', {
         size_bytes,
         markdown: sectionMarkdown,
         section: entry,
-        next_section: sections[index + 1]?.id ?? null,
+        next_section: match.next_section,
       };
     }
+    const sections = documentSections(blocks, url);
     ctx.enrich.notice(
       `The Markdown body exceeds ${DOCUMENT_MAX_BYTES} UTF-8 bytes. Use a section ID from the outline to read it in parts.`,
     );
