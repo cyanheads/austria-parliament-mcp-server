@@ -47,7 +47,7 @@ Parliamentary records of Austria's Nationalrat (`NR`) and Bundesrat (`BR`) from 
 
 ### `atparl_search_items` <sub>tool</sub>
 
-- Filters: `chamber`, `type`, `subtype`, `period`, either or both entry-date bounds (`date_from` / `date_to`), `status` (one or more procedural codes, e.g. `[2, 5]`), `topic`, `keyword`, `eurovoc`, `club`, `person` (a PAD), item `number` or `number_from` / `number_to`, and `title_contains`; up to 100 per page, newest entries first
+- Filters: `chamber`, `type`, `subtype`, `period`, either or both entry-date bounds (`date_from` / `date_to`), `status` (one or more procedural codes, e.g. `[2, 5]`), `topic`, `keyword`, `eurovoc`, `club`, `person` (a PAD), item `number` or `number_from` / `number_to`, and `title_contains`; up to 900 per page, newest entries first
 - Without a period or date bound, searches the current Nationalrat period; a `BR` item's `period` is the concurrent Nationalrat period. `topic`, `keyword`, and `eurovoc` take exact values: topics from `atparl_list_reference`, keywords and EuroVoc terms copied from a result
 - Use `status.code` for procedural status. The legacy search-row `phase` mirrors the index’s status code. Legislative phases come from `atparl_get_item` and use the `legislative_phase` reference entries.
 - `title_contains` skips written questions and fails as `scope_too_broad` above 7,000 candidates; written-question rows carry no title, keywords, or EuroVoc terms
@@ -61,16 +61,16 @@ Parliamentary records of Austria's Nationalrat (`NR`) and Bundesrat (`BR`) from 
 
 - Supply exactly one of `id`, `url`, or `citation`. Nationalrat citations such as `203 d.B.` and `III-100 d.B.` need a `period`. Bundesrat citations such as `438/A(E)-BR/2026`, `11711/BR d.B.`, and `III-928-BR/2026 d.B.` resolve without one. Recognized item IDs, citation tokens, and search subtype codes accept case variants. Use canonical IDs or official links for families outside search coverage.
 - `fields` selects history sections while retaining identity and attribution. Stages show `speaker_count` where a speech list is available. Set `include_speeches: true` for the full ordered turns and links when returning stages.
-- Read `votes[].text` for split votes, qualified club positions, and unanimous decisions. When Parliament publishes a complete roll-call tally, `roll_call` gives the ballots cast, yes votes, and no votes. The third-reading vote in item search also carries the published tally.
+- Read `votes[].date` for the originating stage date (or `null` when undated) and `votes[].text` for split votes, qualified club positions, and unanimous decisions. When Parliament publishes a complete roll-call tally, `roll_call` gives the ballots cast, yes votes, and no votes. The third-reading vote in item search also carries the published tally.
 - Reports return factual metadata and published procedural references under Parliament's website terms. Report narratives and attachments are excluded.
-- Unavailable histories return `found: false` with `not_found`, `delisted`, or `reference_only` (e.g. review draft `28/ME`). An official link or ID outside item coverage returns `unsupported_family` with its family code and canonical URL. Written answers fail as `not_licensed`.
+- Unavailable histories return `found: false` with `not_found`, `delisted`, or `reference_only` (e.g. review draft `28/ME`). An official link or ID outside item coverage — including recognized out-of-scope subtypes on shared `I` / `I-BR` paths such as `APNR-BR` or `RVS` — returns `unsupported_family` with its family or subtype code and canonical URL. Written answers fail as `not_licensed`.
 - Written questions return roles, stages, the deadline, and the answer's citation, date, and link; question and answer titles and texts are withheld
 
 ---
 
 ### `atparl_search_sittings` <sub>tool</sub>
 
-- `chamber`, `period`, and inclusive `date_from` / `date_to`; up to 100 per page, newest first. With neither a period nor a date bound, searches the current Nationalrat period
+- `chamber`, `period`, and inclusive `date_from` / `date_to`; up to 2,300 per page, newest first. With neither a period nor a date bound, searches the current Nationalrat period
 - Each sitting carries its `url` and, when published, `protocol_html_url` and `protocol_pdf_url`; `coverage_start` appears when the window begins before the sitting index for the selected chamber (10 November 1920 for NR, 1 December 1920 for BR)
 
 ---
@@ -79,21 +79,21 @@ Parliamentary records of Austria's Nationalrat (`NR`) and Bundesrat (`BR`) from 
 
 - A sitting `url`, or `chamber` and `number`: Nationalrat numbers also need `period`, while a Bundesrat number selects the postwar series. For First Republic Bundesrat sittings, pass the URL returned by search
 - By default the sitting returns the agenda with speaker counts where available. To get every speaker turn as in 0.1.1, set `include_speakers: true`. `agenda_item` (an agenda `id` such as `7:1`) returns that debate alone, with speaker turns and per-speech protocol and video links where published; an ID not on the agenda fails as `unknown_agenda_item`
-- An unavailable sitting returns `found: false` with `reason` `not_found` or `delisted`
+- An unavailable sitting returns `found: false` with `reason` `not_found` or `delisted`. When delisted links are dropped from an available sitting, `withheld` counts them and `withheld_reason` is `"delisted"` with a notice.
 
 ---
 
 ### `atparl_get_document` <sub>tool</sub>
 
-- An official `/dokument/` URL or path from another result can point to an HTML plenary protocol with a Randnummer (RN) anchor such as `#130` or a pre-XXVIII speech anchor (`#RU_<digits>`, `#R_<digits>_<digits>`). Written questions, answers, statements, and committee agenda documents fail as `not_licensed`.
-- A body over 40,000 UTF-8 bytes returns an `outline`. Read a part with its `section` ID (`rn-*`, `ru-*`, or `section-*`) or a protocol anchor, then follow `next_section`. Legislative comparison tables keep the existing and proposed wording side by side in one section.
+- An official `/dokument/` URL or path from another result can point to an HTML plenary protocol with a Randnummer (RN) anchor such as `#130`, a pre-XXVIII speech anchor (`#RU_<digits>`, `#R_<digits>_<digits>`), or a stage protocol anchor (`#TEXTOBJ_<digits>`, `#Seite_<digits>.html`). Written questions, answers, statements, and committee agenda documents fail as `not_licensed`.
+- A body over 40,000 UTF-8 bytes returns an `outline`. Read a part with its `section` ID (`rn-*`, `ru-*`, `textobj-*`, `seite-*`, or `section-*`) or a protocol anchor, then follow `next_section`. Legislative comparison tables keep the existing and proposed wording side by side in one section.
 - An eligible PDF returns its URL with `found: true` and `reason: "format_unavailable"` (no PDF text extraction or OCR); a missing or delisted document returns `found: false`
 
 ---
 
 ### `atparl_search_members` <sub>tool</sub>
 
-- Filters: `chamber` (`NR` by default, `BR`, or the historical `PN` and `KN`), `period` or Bundesrat era, `club`, `electoral_party`, `bundesland`, `constituency`, `gender`, `presidents_only`, and `name_contains` (current or former names); up to 100 per page
+- Filters: `chamber` (`NR` by default, `BR`, or the historical `PN` and `KN`), `period` or Bundesrat era, `club`, `electoral_party`, `bundesland`, `constituency`, `gender`, `presidents_only`, and `name_contains` (current or former names); up to 800 per page
 - Use exact affiliation values from `atparl_list_reference` topic `clubs`. `club` also accepts verified short names or letters for the selected chamber and period. For an ambiguous alias, choose an exact register name from the error. Each match carries its `pad`, former names, and recorded mandates
 - To find who held a mandate on a date, pass `sitting_on`, for example `{"chamber":"BR","bundesland":"Tirol","sitting_on":"2026-12-03"}`. Dates include the first and last day of the mandate. The date selects the period or era. Supply `period` if two periods cover that date.
 - Use `period: "all"` with a nonblank `name_contains` to search all Nationalrat periods or both Bundesrat eras. Club, electoral party, state, and constituency filters require a concrete period. The first uncached search can take longer while it loads the selected chamber's roster.
@@ -103,7 +103,7 @@ Parliamentary records of Austria's Nationalrat (`NR`) and Bundesrat (`BR`) from 
 ### `atparl_get_member` <sub>tool</sub>
 
 - `pad` from `atparl_search_members`; returns the public mandate and function history and the published biography, without contact details or disclosures
-- `include_speeches: true` adds a page of the member's plenary speech index (`page`, `limit` up to 100, and optional concurrent Nationalrat `period`) with sitting URLs for `atparl_get_sitting` and protocol links for `atparl_get_document`; `page`, `limit`, or `period` without it fails as `invalid_filter`
+- `include_speeches: true` adds a page of the member's plenary speech index (`page`, `limit` up to 1,300, and optional concurrent Nationalrat `period`) with sitting URLs for `atparl_get_sitting` and protocol links for `atparl_get_document`; `page`, `limit`, or `period` without it fails as `invalid_filter`
 - An unavailable record returns `found: false` with `reason` `not_found` or `delisted`
 
 ---
@@ -162,10 +162,11 @@ For Docker or a source build, see [Running the server](#running-the-server).
 
 ## Configuration
 
-The server reads no variables of its own. These are the framework settings most often changed:
+No API key is required. Server and framework settings most often changed:
 
 | Variable | Description | Default |
 |:---|:---|:---|
+| `ATPARL_CLAMP_LIMITS` | Clamp page `limit` values above each tool's cap (`900` items, `800` members, `1,300` speeches, `2,300` sittings) with a notice (`true`), or reject them pre-network as `invalid_filter` (`false`). | `true` |
 | `MCP_TRANSPORT_TYPE` | Transport: `stdio` or `http`. | `stdio` |
 | `MCP_HTTP_PORT` | HTTP server port. | `3010` |
 | `MCP_SESSION_MODE` | HTTP session mode: `stateless`, `stateful`, or `auto`. | `stateless` |
@@ -226,6 +227,7 @@ The image defaults to HTTP transport, stateless session mode, and logs to `/var/
 
 | Directory | Purpose |
 |:---|:---|
+| `src/config` | Optional server environment configuration (`ATPARL_CLAMP_LIMITS`). |
 | `src/mcp-server/tools` | Tool definitions (`*.tool.ts`). Eight tools over Parliament items, sittings, documents, members, and reference data. |
 | `src/services/parliament` | Parliament source boundary — request routes, delistings, the shared transport and cache, and response validation. |
 | `src/services/parliament/items`, `proceedings`, `members` | Licensed projections for items, for sittings and documents, and for members. |

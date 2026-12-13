@@ -1,6 +1,6 @@
 # austria-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-03 22:32:52
+Generated on: 2026-12-13 13:43:19
 
 ```text
 austria-parliament-mcp-server/
@@ -141,6 +141,8 @@ austria-parliament-mcp-server/
 │   └── austria-parliament-guide/
 │       └── SKILL.md
 ├── src/
+│   ├── config/
+│   │   └── server-config.ts
 │   ├── mcp-server/
 │   │   └── tools/
 │   │       └── definitions/
@@ -184,6 +186,7 @@ austria-parliament-mcp-server/
 │   │       │   └── sitting-record.ts
 │   │       ├── blank-as-unset.ts
 │   │       ├── common.ts
+│   │       ├── page-limit.ts
 │   │       ├── parliament-origin.ts
 │   │       ├── reference-data.ts
 │   │       ├── restricted-record.ts
@@ -191,6 +194,8 @@ austria-parliament-mcp-server/
 │   │       └── transport.ts
 │   └── index.ts
 ├── tests/
+│   ├── helpers/
+│   │   └── page-limit.ts
 │   ├── items/
 │   │   ├── composite-citation.test.ts
 │   │   ├── get-item.test.ts

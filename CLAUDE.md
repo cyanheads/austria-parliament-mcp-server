@@ -115,7 +115,7 @@ export const getItem = tool('atparl_get_item', {
 });
 ```
 
-`getItemHistory` returns `found: false` with a typed `reason` for an absent, delisted, or reference-only record and throws for everything else. `fields` applies after projection, so identity and attribution survive selection. `atparl_get_document` adds `ctx.enrich.notice` on an outline, typed `ctx.fail` selectors, and the URL-only result for an eligible PDF. Section selectors are observed outline IDs or published protocol anchors.
+`getItemHistory` returns `found: false` with a typed `reason` for an absent, delisted, or reference-only record and throws for everything else. `fields` applies after projection, so identity and attribution survive selection. `atparl_get_document` adds `ctx.enrich.notice` on an outline, typed `ctx.fail` selectors, and the URL-only result for an eligible PDF. Section selectors are observed outline IDs or published protocol anchors (`#130`, `#RN/130`, `#RU_…`/`#R_…`, `#TEXTOBJ_…`, `#Seite_….html`).
 
 ### Server identity and instructions
 
@@ -208,6 +208,8 @@ See framework CLAUDE.md and the `api-errors` skill for the full auto-classificat
 ```text
 src/
   index.ts                              # createApp() entry point — eight tools, stateless HTTP sessions
+  config/
+    server-config.ts                    # Optional ATPARL_CLAMP_LIMITS env config (lazy parseEnvConfig)
   mcp-server/
     tools/definitions/                  # 8 tool definitions (*.tool.ts)
   services/
@@ -215,6 +217,7 @@ src/
       source.ts                         # Filter, record, and document routes; daily delistings
       transport.ts                      # Two request slots, retry, bounded response cache, 64 MiB body cap
       common.ts                         # formatRecord, upstreamContract, link, text, and Austrian date projections
+      page-limit.ts                     # Per-tool pagination caps (900/800/1300/2300), clamp notice, counter, strict switch
       parliament-origin.ts              # The fixed https://www.parlament.gv.at origin
       restricted-record.ts              # Written-question, answer, and statement classification
       blank-as-unset.ts                 # Empty form values read as omitted
@@ -336,7 +339,7 @@ When you complete a skill's checklist, check the boxes and add a completion time
 
 `bun run bundle` produces `dist/austria-parliament-mcp-server.mcpb` for one-click install in Claude Desktop. `mcpb pack` reads `.mcpbignore`, not `.gitignore`, so every root path the bundle must not ship — source, tests, docs, caches, logs, agent docs, plugin manifests, gitignored local files — needs a root-anchored line there (`/docs/`, never `docs/`, which also strips `node_modules/*/docs/`); `lint:packaging` names each missing or unanchored line. The pack step is followed by `scripts/clean-mcpb.ts`, which prunes dev dependencies (`mcpb clean`) and strips four classes of `node_modules/**` content that root-anchored `.mcpbignore` patterns cannot reach: dependency-shipped agent docs, platform-specific native bindings, node-gyp build output beside a `binding.gyp`, and build-only package files such as the framework's `changelog/`, `scripts/`, and `templates/`. A bundle built before `.mcpbignore` or `clean-mcpb.ts` changed fails `lint:packaging` until `bun run bundle` rebuilds it. MCPB is stdio-only — HTTP and Docker deployments are unaffected. The `release-and-publish` skill attaches the bundle to the GitHub Release at a stable `releases/latest/download/austria-parliament-mcp-server.mcpb` URL that powers the README install badge.
 
-Parliament access is keyless, so `server.json`, `manifest.json`, and the plugin manifests declare no server variables. **Adding one requires both files:** `server.json` stdio `environmentVariables[]` (registry discovery) and `manifest.json` (bundle install UX, `mcp_config.env` + `user_config`). `lint:packaging` verifies the env var names match, that every `user_config` option is wired into `mcp_config.env` as `"X": "${user_config.X}"` (the host substitutes nothing else — `"${X}"` reaches the server as that literal string), and that an optional string option carries `"default": ""`. A user-supplied variable also goes into the plugin manifests — `.claude-plugin/plugin.json` `userConfig` + `env`, `.codex-plugin/mcp.json` `env_vars` (see Checklist). Keep identity and version in sync across npm, `server.json`, the plugin manifests, and `manifest.json`.
+Parliament access is keyless; `ATPARL_CLAMP_LIMITS` (default `true`) is an optional operator switch advertised in `server.json` and `.env.example`, omitted from `manifest.json` `user_config`, `.claude-plugin/plugin.json` `userConfig`, and `.codex-plugin/mcp.json` `env_vars` so plugin/bundle installers aren't prompted for it. **Adding a user-supplied variable requires both files:** `server.json` stdio `environmentVariables[]` (registry discovery) and `manifest.json` (bundle install UX, `mcp_config.env` + `user_config`). `lint:packaging` verifies the env var names match, that every `user_config` option is wired into `mcp_config.env` as `"X": "${user_config.X}"` (the host substitutes nothing else — `"${X}"` reaches the server as that literal string), and that an optional string option carries `"default": ""`. A user-supplied variable also goes into the plugin manifests — `.claude-plugin/plugin.json` `userConfig` + `env`, `.codex-plugin/mcp.json` `env_vars` (see Checklist). Keep identity and version in sync across npm, `server.json`, the plugin manifests, and `manifest.json`.
 
 ---
 

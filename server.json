@@ -27,6 +27,13 @@
           "format": "string",
           "isRequired": false,
           "default": "info"
+        },
+        {
+          "name": "ATPARL_CLAMP_LIMITS",
+          "description": "Clamp requested page limits above each tool's cap ('true') or reject them as invalid_filter ('false').",
+          "format": "string",
+          "isRequired": false,
+          "default": "true"
         }
       ],
       "transport": {
@@ -80,6 +87,13 @@
           "format": "string",
           "isRequired": false,
           "default": "info"
+        },
+        {
+          "name": "ATPARL_CLAMP_LIMITS",
+          "description": "Clamp requested page limits above each tool's cap ('true') or reject them as invalid_filter ('false').",
+          "format": "string",
+          "isRequired": false,
+          "default": "true"
         }
       ],
       "transport": {
