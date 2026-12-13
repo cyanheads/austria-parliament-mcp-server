@@ -1,5 +1,5 @@
 /** Filter 101 queries and licensed row projections. */
-import { z } from '@cyanheads/mcp-ts-core';
+import { type ContextLogger, z } from '@cyanheads/mcp-ts-core';
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../blank-as-unset.js';
 import {
@@ -12,6 +12,7 @@ import {
   upstreamContract,
   viennaTimestamp,
 } from '../common.js';
+import { PAGE_LIMITS, resolvePageLimit } from '../page-limit.js';
 import { ORIGIN } from '../parliament-origin.js';
 import {
   CURRENT_PERIOD,
@@ -106,7 +107,7 @@ export const itemSearchInput = z.strictObject({
   limit: positiveNumber
     .default(25)
     .describe(
-      'Candidate records per page. Maximum effective size is 100, with a notice when reduced.',
+      'Candidate records per page. Maximum effective size is 900, with a notice when reduced.',
     ),
 });
 type SearchInput = z.infer<typeof itemSearchInput>;
@@ -453,7 +454,11 @@ async function queryPage(
   const source = getSource();
   const start = (page - 1) * limit;
   const titleMatches = title ? fold(title) : null;
-  const pageSize = title ? 1 : queries.length === 1 ? limit : 100;
+  const pageSize = title
+    ? 1
+    : queries.length === 1
+      ? limit
+      : Math.min(PAGE_LIMITS.atparl_search_items, Math.max(100, limit));
   const initial = await Promise.all(
     queries.map(async ({ scope, dimensions }) => {
       const queryPage = title || queries.length > 1 ? 1 : page;
@@ -542,12 +547,12 @@ async function queryPage(
 export async function searchItemIndex(
   requested: SearchInput,
   signal: AbortSignal,
+  log?: ContextLogger,
 ): Promise<z.infer<typeof itemSearchOutput>> {
   const input = requested.subtype
     ? { ...requested, subtype: uppercaseIdentifier(requested.subtype) }
     : requested;
   const { page, limit: suppliedLimit, period: suppliedPeriod, ...filters } = input;
-  const limit = Math.min(suppliedLimit, 100);
   if (input.date_from && input.date_to && input.date_from > input.date_to)
     invalidFilter('date_from must be on or before date_to.');
   if (
@@ -557,6 +562,12 @@ export async function searchItemIndex(
     invalidFilter('Specify an exact item number or ordered inclusive number bounds.');
   if (input.topic && !topics.includes(input.topic))
     invalidFilter('The topic must be an exact German THEMEN value from atparl_list_reference.');
+  if (input.keyword !== undefined && input.keyword.trim() === '')
+    invalidFilter('keyword must contain at least one non-whitespace character.');
+  if (input.eurovoc !== undefined && input.eurovoc.trim() === '')
+    invalidFilter('eurovoc must contain at least one non-whitespace character.');
+  if (input.title_contains !== undefined && fold(input.title_contains).trim() === '')
+    invalidFilter('title_contains must contain at least one searchable character.');
   const period =
     suppliedPeriod !== undefined
       ? periodCode(suppliedPeriod)
@@ -577,6 +588,8 @@ export async function searchItemIndex(
     ),
   ];
   const club = input.club ? resolveClub(input.club, chambers, period) : undefined;
+  const resolvedLimit = resolvePageLimit('atparl_search_items', suppliedLimit, log);
+  const limit = resolvedLimit.limit;
   const policy = await getSource().delistings(signal);
   const { count, rows, dataAsOf } = await queryPage(
     scopes.map((scope) => ({ scope, dimensions: dimensionsFor(input, scope, period, club) })),
@@ -599,7 +612,7 @@ export async function searchItemIndex(
       `Withheld ${unrecognizedCitations} candidates with unrecognized Parliament citations.`,
     );
   }
-  if (suppliedLimit !== limit) notices.push('The requested limit was clamped to 100.');
+  if (resolvedLimit.notice) notices.push(resolvedLimit.notice);
   if (!count) {
     notices.push('No parliamentary items matched the effective filters.');
     if (input.keyword || input.eurovoc)

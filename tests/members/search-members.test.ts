@@ -4,6 +4,7 @@ import { JsonRpcErrorCode, McpError } from '@cyanheads/mcp-ts-core/errors';
 import { createMockContext, runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, expect, it, vi } from 'vitest';
 import { searchMembers } from '@/mcp-server/tools/definitions/search-members.tool.js';
+import { expectStrictLimitRejection } from '../helpers/page-limit.js';
 import { contentText, filterEnvelope, robots, stubParliament } from '../source/fixtures.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -101,14 +102,14 @@ it('matches former names and same-mandate affiliations before sorting, deduplica
   const zero = await runToolContract(searchMembers, {
     ...input,
     name_contains: 'Nobody',
-    limit: 101,
+    limit: 801,
   });
   expect(zero.structuredContent).toMatchObject({
     items: [],
     count: 0,
-    limit: 100,
+    limit: 800,
     notices: [
-      'The requested limit was clamped to 100.',
+      'Requested limit 801 was clamped to 800.',
       'No members matched NR in XXVIII with the requested filters.',
     ],
   });
@@ -212,17 +213,17 @@ it.each([
     const result = await runToolContract(isolated, {
       chamber,
       sitting_on: day,
-      limit: 101,
+      limit: 801,
       page: 2,
     });
     expect(result.structuredContent).toMatchObject({
       count: 0,
       items: [],
-      limit: 100,
+      limit: 800,
       next_page: null,
       filters: { period, sitting_on: day },
     });
-    expect(contentText(result)).toContain('clamped to 100');
+    expect(contentText(result)).toContain('clamped to 800');
     expect(contentText(result)).not.toContain('beyond the end');
   },
 );
@@ -346,11 +347,11 @@ it('accepts an exact register club even when its selected scope is empty', async
     });
     return Response.json(filterEnvelope(['ATTR_JSON'], []));
   });
-  const result = await runToolContract(searchMembers, { club, limit: 101, page: 5 });
+  const result = await runToolContract(searchMembers, { club, limit: 801, page: 5 });
   expect(result.structuredContent).toMatchObject({
     count: 0,
     items: [],
-    limit: 100,
+    limit: 800,
     page: 5,
     next_page: null,
     filters: { club, chamber: 'NR', period: 'XXVIII' },
@@ -630,11 +631,11 @@ it('finds historical Nationalrat names in a chamber-wide roster before deduplica
   const zero = await runToolContract(searchMembers, {
     ...input,
     name_contains: 'Missing',
-    limit: 101,
+    limit: 801,
   });
-  expect(zero.structuredContent).toMatchObject({ count: 0, items: [], limit: 100 });
+  expect(zero.structuredContent).toMatchObject({ count: 0, items: [], limit: 800 });
   expect(contentText(zero)).toContain('No members matched NR across all periods');
-  expect(contentText(zero)).toContain('The requested limit was clamped to 100.');
+  expect(contentText(zero)).toContain('Requested limit 801 was clamped to 800.');
   expect(request.mock.calls.filter(([url]) => String(url).includes('/data/409'))).toHaveLength(1);
 });
 
@@ -789,4 +790,79 @@ it('treats blank sitting_on and chamber as omitted while still rejecting invalid
     });
     expect(contentText(invalid)).toContain(field);
   }
+});
+
+it.each([
+  { period: 'XXVIII', name_contains: '\u0308' },
+  { period: 'XXVIII', name_contains: '\u0301 \u0308' },
+  { name_contains: '\u0301' },
+  { period: 'all', name_contains: '\u0301 \u0308' },
+])(
+  'rejects combining-only name_contains pre-network across concrete and all periods (%j)',
+  async (input) => {
+    const request = stubParliament(() => {
+      throw new Error('Combining-only name_contains should never contact Parliament');
+    });
+    const result = await runToolContract(searchMembers, input);
+    expect(result.structuredContent).toMatchObject({
+      error: {
+        code: JsonRpcErrorCode.ValidationError,
+        data: { reason: 'invalid_filter' },
+      },
+    });
+    if (input.period === 'all') {
+      expect(contentText(result)).toContain('nonblank name_contains');
+    }
+    expect(request).not.toHaveBeenCalled();
+  },
+);
+
+it('honors limits up to 800, clamps above 800 with notice, and rejects pre-network when ATPARL_CLAMP_LIMITS=false', async () => {
+  vi.resetModules();
+  const { searchMembers: isolated } = await import(
+    '@/mcp-server/tools/definitions/search-members.tool.js'
+  );
+  const label = 'ab 24.10.2024: XXVIII. Gesetzgebungsperiode';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    return Response.json(
+      filterEnvelope(
+        ['PERSON_NAME', 'ATTR_JSON'],
+        [
+          [
+            'Alma',
+            {
+              pad_intern: 9301,
+              mandate_detail: [
+                {
+                  gremium_name: 'Nationalrat',
+                  gp_code: 'XXVIII',
+                  gp_text_full_short: label,
+                  mandat_von: '24.10.2024',
+                },
+              ],
+            },
+          ],
+        ],
+      ),
+    );
+  });
+
+  const withinCap = await runToolContract(isolated, { period: 'XXVIII', limit: 800 });
+  expect(withinCap.structuredContent).toMatchObject({ limit: 800, count: 1, notices: [] });
+
+  const clamped = await runToolContract(isolated, { period: 'XXVIII', limit: 801 });
+  expect(clamped.structuredContent).toMatchObject({
+    limit: 800,
+    count: 1,
+    notices: ['Requested limit 801 was clamped to 800.'],
+  });
+  expect(contentText(clamped)).toContain('Requested limit 801 was clamped to 800.');
+
+  await expectStrictLimitRejection(
+    async () =>
+      (await import('@/mcp-server/tools/definitions/search-members.tool.js')).searchMembers,
+    { period: 'XXVIII', limit: 801 },
+    800,
+  );
 });

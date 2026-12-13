@@ -5,6 +5,7 @@
  */
 
 import { createApp } from '@cyanheads/mcp-ts-core';
+import { getServerConfig } from './config/server-config.js';
 import { getDocument } from './mcp-server/tools/definitions/get-document.tool.js';
 import { getItem } from './mcp-server/tools/definitions/get-item.tool.js';
 import { getMember } from './mcp-server/tools/definitions/get-member.tool.js';
@@ -31,6 +32,7 @@ await createApp({
   skills: 'skills',
   sessionMode: 'stateless',
   setup() {
+    getServerConfig();
     getSource();
   },
   instructions:

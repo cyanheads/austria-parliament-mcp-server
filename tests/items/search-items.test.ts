@@ -2,6 +2,7 @@
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { expectStrictLimitRejection } from '../helpers/page-limit.js';
 import { contentText, filterEnvelope, origin, robots, stubParliament } from '../source/fixtures.js';
 
 let searchItems: typeof import('@/mcp-server/tools/definitions/search-items.tool.js').searchItems;
@@ -179,7 +180,7 @@ it('requires explicit report scope and keeps CC BY attribution on the default co
 it('reports empty report matches, clamped limits, and pages past the last candidate', async () => {
   stubParliament((url) => {
     if (url.pathname === '/robots.txt') return robots();
-    expect(url.searchParams.get('pagesize')).toBe('100');
+    expect(url.searchParams.get('pagesize')).toBe('900');
     return index([], url.searchParams.get('page') === '2' ? 1 : 0);
   });
   for (const [page, count, notice] of [
@@ -190,20 +191,20 @@ it('reports empty report matches, clamped limits, and pages past the last candid
       type: 'report',
       chamber: 'NR',
       page,
-      limit: 101,
+      limit: 901,
     });
     expect(result.structuredContent).toMatchObject({
       page,
       count,
-      limit: 100,
+      limit: 900,
       items: [],
       has_more: false,
       next_page: null,
-      notices: [expect.stringContaining('clamped to 100'), expect.stringContaining(notice)],
+      notices: ['Requested limit 901 was clamped to 900.', expect.stringContaining(notice)],
       source: { attribution: 'Parlament Österreich, website terms' },
     });
     expect(contentText(result)).toContain(notice);
-    expect(contentText(result)).toContain('clamped to 100');
+    expect(contentText(result)).toContain('clamped to 900');
   }
 });
 
@@ -371,6 +372,17 @@ it.each([
     'abgegebene Stimmen: 176; davon Ja-Stimmen: 105, Nein-Stimmen: 71',
     { cast: 176, yes: 105, no: 71 },
   ],
+  [
+    'abgegebene Stimmen: 165, davon Ja-Stimmen: 95, Nein-Stimmen: 70',
+    { cast: 165, yes: 95, no: 70 },
+  ],
+  ['abgegebene Stimmen: 160; Ja-Stimmen: 95, Nein-Stimmen: 65', { cast: 160, yes: 95, no: 65 }],
+  [
+    'abgegebene Stimmen: 166, davon Ja-Stimmen: 107, Nein-Stimmen: 59; mangels erforderlicher 2/3-Mehrheit abgelehnt',
+    { cast: 166, yes: 107, no: 59 },
+  ],
+  ['abgegebene Stimmen: 167; davon Ja-Stimmen: 123, Nein-Stimmen: 43, ungültig: 1', undefined],
+  ['abgegebene Stimmen: 167; davon Ja-Stimmen: 123, Nein-Stimmen: 43; ungültig: 1', undefined],
   ['abgegebene Stimmen: 176; Ja-Stimmen: 105', undefined],
   [null, undefined],
 ] as const)('preserves the roll-call label and index comment %s', async (comment, tally) => {
@@ -394,7 +406,7 @@ it.each([
   });
   expect(contentText(result)).toContain(voteText);
   if (tally) {
-    for (const field of ['cast: 176', 'yes: 105', 'no: 71'])
+    for (const field of [`cast: ${tally.cast}`, `yes: ${tally.yes}`, `no: ${tally.no}`])
       expect(contentText(result)).toContain(field);
   } else {
     expect(contentText(result)).not.toContain('roll_call');
@@ -528,7 +540,7 @@ it('merges disjoint chamber and question scopes across an upstream continuation'
     expect(scope.VHG).toEqual(['ANTR-BR', 'AUB-BR']);
     return index([motion(438, 151)]);
   });
-  const result = await runToolContract(searchItems, { limit: 101, page: 2 });
+  const result = await runToolContract(searchItems, { limit: 100, page: 2 });
   expect(result.structuredContent).toMatchObject({
     count: 104,
     limit: 100,
@@ -549,7 +561,7 @@ it('merges disjoint chamber and question scopes across an upstream continuation'
       { id: 'XXVIII/I/500' },
     ],
   });
-  expect(contentText(result)).toContain('clamped to 100');
+  expect(contentText(result)).not.toContain('clamped to');
   expect(contentText(result)).toContain('75/J');
   expect(contentText(result)).toContain('438/A(E)-BR/2026');
   expect(contentText(result)).not.toContain(hiddenTitle);
@@ -791,4 +803,232 @@ it('discloses an unrecognized citation on its title-matched candidate page', asy
     next_page: null,
   });
   expect(contentText(second)).toContain('2 d.B.');
+});
+
+it.each([
+  { keyword: '   ' },
+  { keyword: '\t\n' },
+  { eurovoc: '   ' },
+  { eurovoc: '\u00a0' },
+  { title_contains: '\u0301' },
+  { title_contains: '\u0301 \u0308' },
+])('rejects blank or combining-only search terms pre-network (%j)', async (input) => {
+  const request = stubParliament(() => {
+    throw new Error('Blank search term should never contact Parliament');
+  });
+  const result = await runToolContract(searchItems, { type: 'government_bill', ...input });
+  expect(result.structuredContent).toMatchObject({
+    error: {
+      code: JsonRpcErrorCode.ValidationError,
+      data: { reason: 'invalid_filter' },
+    },
+  });
+  expect(contentText(result)).toContain('invalid_filter');
+  expect(request).not.toHaveBeenCalled();
+});
+
+it('preserves blankAsUnset for empty keyword/eurovoc, invalid_arguments for space-only title_contains, and exact spacing on valid keyword/eurovoc', async () => {
+  const bodies: Record<string, unknown>[] = [];
+  const request = stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    bodies.push(JSON.parse(String(init?.body)));
+    return index([bill(735, 900)]);
+  });
+
+  // Empty strings stay omitted via blankAsUnset.
+  const empty = await runToolContract(searchItems, {
+    type: 'government_bill',
+    keyword: '',
+    eurovoc: '',
+    title_contains: '',
+  });
+  expect(empty.structuredContent).toMatchObject({ count: 1 });
+  expect(bodies[0]).not.toHaveProperty('SW');
+  expect(bodies[0]).not.toHaveProperty('EUROVOC');
+
+  // Whitespace-only title_contains still fails Zod schema with invalid_arguments.
+  const spacesTitle = await runToolContract(searchItems, {
+    type: 'government_bill',
+    title_contains: '   ',
+  });
+  expect(spacesTitle.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.InvalidParams, data: { reason: 'invalid_arguments' } },
+  });
+
+  // Valid keyword & eurovoc retain exact case and surrounding/internal spacing verbatim.
+  const exact = await runToolContract(searchItems, {
+    type: 'government_bill',
+    keyword: ' Förderung ',
+    eurovoc: ' Berufsausbildung ',
+  });
+  expect(exact.structuredContent).toMatchObject({
+    count: 1,
+    filters: { keyword: ' Förderung ', eurovoc: ' Berufsausbildung ' },
+  });
+  expect(bodies[1]).toMatchObject({
+    SW: [' Förderung '],
+    EUROVOC: [' Berufsausbildung '],
+  });
+  expect(request.mock.calls.filter(([url]) => String(url).includes('/101'))).toHaveLength(2);
+});
+
+it('honors limits up to 900, scales multi-scope pagesize, handles beyond-end empty success, and enforces ATPARL_CLAMP_LIMITS=false pre-network', async () => {
+  const seenPageSizes: string[] = [];
+  const request = stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    seenPageSizes.push(url.searchParams.get('pagesize') ?? '');
+    const body = JSON.parse(String(init?.body));
+    if (body.VHG?.includes('III')) {
+      return index([
+        ['/gegenstand/XXVIII/III/109', 'III-109 d.B.', 'NR', 'XXVIII', 'III', 'BRH', 500],
+      ]);
+    }
+    if (body.VHG?.includes('III-BR')) {
+      return index([
+        [
+          '/gegenstand/BR/III-BR/928',
+          'III-928-BR/2026 d.B.',
+          'BR',
+          'XXVIII',
+          'III-BR',
+          'BRG-BR',
+          400,
+        ],
+      ]);
+    }
+    if (url.searchParams.get('page') === '2') {
+      return index([], 150, 1);
+    }
+    return index([bill(735, 900)], 150, 1);
+  });
+
+  // Single-scope limit 362 sent directly as pagesize=362 without clamping.
+  const single = await runToolContract(searchItems, {
+    type: 'government_bill',
+    period: 27,
+    limit: 362,
+  });
+  expect(single.structuredContent).toMatchObject({
+    limit: 362,
+    count: 150,
+    next_page: null,
+    has_more: false,
+    notices: [],
+  });
+  expect(seenPageSizes[0]).toBe('362');
+
+  // Page 2 with limit 200 on 150 items returns empty success + beyondEndNotice.
+  const beyond = await runToolContract(searchItems, {
+    type: 'government_bill',
+    period: 27,
+    page: 2,
+    limit: 200,
+  });
+  expect(beyond.structuredContent).toMatchObject({
+    count: 150,
+    page: 2,
+    limit: 200,
+    items: [],
+    next_page: null,
+    has_more: false,
+    notices: ['This page is beyond the end of the matching items.'],
+  });
+
+  // Multi-scope limit <= 100 keeps pagesize=100; limit > 100 scales pagesize to limit.
+  seenPageSizes.length = 0;
+  const multiSmall = await runToolContract(searchItems, { type: 'report', limit: 25 });
+  expect(multiSmall.structuredContent).toMatchObject({ limit: 25, count: 2, notices: [] });
+  expect(seenPageSizes).toEqual(['100', '100']);
+
+  seenPageSizes.length = 0;
+  const multi = await runToolContract(searchItems, { type: 'report', limit: 250 });
+  expect(multi.structuredContent).toMatchObject({ limit: 250, count: 2, notices: [] });
+  expect(seenPageSizes).toEqual(['250', '250']);
+
+  // Limit 901 clamps to 900 with the new notice format.
+  seenPageSizes.length = 0;
+  const clamped = await runToolContract(searchItems, {
+    type: 'government_bill',
+    period: 27,
+    limit: 901,
+  });
+  expect(clamped.structuredContent).toMatchObject({
+    limit: 900,
+    notices: ['Requested limit 901 was clamped to 900.'],
+  });
+  expect(contentText(clamped)).toContain('Requested limit 901 was clamped to 900.');
+  expect(seenPageSizes).toEqual(['900']);
+
+  // Strict mode rejects limit 901 pre-network with invalid_filter naming 900.
+  await expectStrictLimitRejection(
+    async () => (await import('@/mcp-server/tools/definitions/search-items.tool.js')).searchItems,
+    { type: 'government_bill', limit: 901 },
+    900,
+  );
+  expect(request).toHaveBeenCalled();
+});
+
+it('logs structured clamping metadata, increments the OTel counter with mcp.tool.name only, and rejects invalid ATPARL_CLAMP_LIMITS', async () => {
+  const counterAdditions: Array<{ name: string; value: number; attributes: unknown }> = [];
+  vi.resetModules();
+  vi.doMock('@cyanheads/mcp-ts-core/utils', async (importOriginal) => {
+    const actual = await importOriginal<typeof import('@cyanheads/mcp-ts-core/utils')>();
+    return {
+      ...actual,
+      createCounter(name: string, description: string, unit?: string) {
+        const real = actual.createCounter(name, description, unit);
+        return {
+          add(value: number, attributes?: Record<string, unknown>) {
+            counterAdditions.push({ name, value, attributes });
+            real.add(value, attributes);
+          },
+        };
+      },
+    };
+  });
+  try {
+    const { createMockContext } = await import('@cyanheads/mcp-ts-core/testing');
+    const { searchItems: trackedTool } = await import(
+      '@/mcp-server/tools/definitions/search-items.tool.js'
+    );
+    stubParliament((url) => (url.pathname === '/robots.txt' ? robots() : index([bill(735, 900)])));
+    const ctx = createMockContext({ errors: trackedTool.errors });
+    const infoSpy = vi.spyOn(ctx.log, 'info');
+    const result = await trackedTool.handler(
+      trackedTool.input.parse({ type: 'government_bill', limit: 950 }),
+      ctx,
+    );
+    expect(result.limit).toBe(900);
+    expect(result.notices).toContain('Requested limit 950 was clamped to 900.');
+    expect(infoSpy).toHaveBeenCalledWith(
+      expect.stringContaining('Clamped'),
+      expect.objectContaining({
+        requested_limit: 950,
+        applied_limit: 900,
+      }),
+    );
+    expect(counterAdditions).toEqual([
+      {
+        name: 'atparl.pagination.limit_clamped',
+        value: 1,
+        attributes: { 'mcp.tool.name': 'atparl_search_items' },
+      },
+    ]);
+
+    // Invalid ATPARL_CLAMP_LIMITS fails server config parsing loudly naming the env var.
+    const { getServerConfig, resetServerConfig } = await import('@/config/server-config.js');
+    vi.stubEnv('ATPARL_CLAMP_LIMITS', 'not-a-bool');
+    resetServerConfig();
+    expect(() => getServerConfig()).toThrow(/ATPARL_CLAMP_LIMITS/);
+
+    // Blank / placeholder ATPARL_CLAMP_LIMITS defaults to true.
+    for (const unsetValue of ['', `\${ATPARL_CLAMP_LIMITS}`]) {
+      vi.stubEnv('ATPARL_CLAMP_LIMITS', unsetValue);
+      resetServerConfig();
+      expect(getServerConfig().clampLimits).toBe(true);
+    }
+  } finally {
+    vi.doUnmock('@cyanheads/mcp-ts-core/utils');
+    vi.unstubAllEnvs();
+  }
 });

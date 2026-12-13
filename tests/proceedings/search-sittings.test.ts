@@ -2,6 +2,7 @@
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { expectStrictLimitRejection } from '../helpers/page-limit.js';
 import { contentText, origin, robots, stubParliament } from '../source/fixtures.js';
 
 let searchSittings: typeof import('@/mcp-server/tools/definitions/search-sittings.tool.js').searchSittings;
@@ -145,21 +146,21 @@ it('reports empty date-window coverage and clamps the candidate cap', async () =
   const result = await runToolContract(searchSittings, {
     date_from: '1919-01-01',
     date_to: '1919-12-31',
-    limit: 101,
+    limit: 2301,
   });
   expect(result.structuredContent).toMatchObject({
     items: [],
     count: 0,
-    limit: 100,
+    limit: 2300,
     next_page: null,
     filters: { chamber: null, period: null, date_from: '1919-01-01', date_to: '1919-12-31' },
     coverage_start: '1920-11-10',
     notices: [
-      'The requested limit was clamped to 100.',
+      'Requested limit 2301 was clamped to 2300.',
       'No published sittings match the effective period and date window.',
     ],
   });
-  expect(contentText(result)).toContain('clamped to 100');
+  expect(contentText(result)).toContain('clamped to 2300');
   expect(contentText(result)).toContain('No published sittings');
 });
 
@@ -171,34 +172,34 @@ it('caps a populated page and retains the remaining candidate on the next page',
     });
     return Response.json(
       envelope([
-        row('XXVIII', 330, '2025-06-30'),
-        ...Array.from({ length: 101 }, (_, index) => row('XXVIII', 320 - index, '2025-07-01')),
+        row('XXVIII', 3300, '2025-06-30'),
+        ...Array.from({ length: 2301 }, (_, index) => row('XXVIII', 2320 - index, '2025-07-01')),
       ]),
     );
   });
-  const result = await runToolContract(searchSittings, { date_from: '2025-07-01', limit: 200 });
+  const result = await runToolContract(searchSittings, { date_from: '2025-07-01', limit: 2500 });
   expect(result.structuredContent).toMatchObject({
-    count: 101,
-    limit: 100,
+    count: 2301,
+    limit: 2300,
     page: 1,
     has_more: true,
     next_page: 2,
     filters: { chamber: null, period: null, date_from: '2025-07-01', date_to: null },
   });
-  expect(result.structuredContent).toHaveProperty('items.length', 100);
+  expect(result.structuredContent).toHaveProperty('items.length', 2300);
   expect(contentText(result)).toContain('next_page: 2');
   const remainder = await runToolContract(searchSittings, {
     date_from: '2025-07-01',
-    limit: 200,
+    limit: 2500,
     page: 2,
   });
   expect(remainder.structuredContent).toMatchObject({
-    items: [{ number: 320 }],
-    count: 101,
+    items: [{ number: 2320 }],
+    count: 2301,
     has_more: false,
     next_page: null,
   });
-  expect(contentText(remainder)).toContain('number: 320');
+  expect(contentText(remainder)).toContain('number: 2320');
 });
 
 it('rejects invalid inputs before a fetch and reports incompatible rows with recovery', async () => {
@@ -308,5 +309,69 @@ it('keeps the latest ISO date inclusive without sending an extended year to Parl
     count: 1,
     items: [{ number: 45 }],
     filters: { date_from: '2026-01-01', date_to: '9999-12-31' },
+  });
+});
+
+it('honors limits up to 2300, clamps above 2300 with notice, and rejects pre-network when ATPARL_CLAMP_LIMITS=false', async () => {
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : Response.json(envelope([row('XXVIII', 1, '2025-10-01')])),
+  );
+
+  const withinCap = await runToolContract(searchSittings, { limit: 2300 });
+  expect(withinCap.structuredContent).toMatchObject({ limit: 2300, count: 1, notices: [] });
+
+  const clamped = await runToolContract(searchSittings, { limit: 2301 });
+  expect(clamped.structuredContent).toMatchObject({
+    limit: 2300,
+    count: 1,
+    notices: ['Requested limit 2301 was clamped to 2300.'],
+  });
+  expect(contentText(clamped)).toContain('Requested limit 2301 was clamped to 2300.');
+
+  await expectStrictLimitRejection(
+    async () =>
+      (await import('@/mcp-server/tools/definitions/search-sittings.tool.js')).searchSittings,
+    { limit: 2301 },
+    2300,
+  );
+});
+
+it('canonicalizes /sitzunghis/ rows across NR, BR, and BR1RP', async () => {
+  const nrSameDay = row('XXVIII', 112, '2026-12-11', 'NRSITZ');
+  nrSameDay[1] = '/sitzunghis/XXVIII/NRSITZ/112';
+  const brSameDay = row('XXVIII', 982, '2026-12-10', 'BRSITZ');
+  brSameDay[1] = '/sitzunghis/BR/BRSITZ/982';
+  const br1rp = row('II', 91, '1925-07-08', 'BRSITZ');
+  br1rp[1] = '/sitzunghis/BR1RP/BRSITZ/91';
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : Response.json(envelope([nrSameDay, brSameDay, br1rp])),
+  );
+
+  const ok = await runToolContract(searchSittings, { date_from: '1920-01-01' });
+  expect(ok.structuredContent).toMatchObject({
+    count: 3,
+    items: [
+      { id: 'XXVIII/NRSITZ/112', url: `${origin}/gegenstand/XXVIII/NRSITZ/112` },
+      { id: 'BR/BRSITZ/982', url: `${origin}/gegenstand/BR/BRSITZ/982` },
+      { id: 'BR1RP/BRSITZ/91', url: `${origin}/gegenstand/BR1RP/BRSITZ/91` },
+    ],
+  });
+  expect(contentText(ok)).toContain(`${origin}/gegenstand/XXVIII/NRSITZ/112`);
+  expect(contentText(ok)).not.toContain('/sitzunghis/');
+});
+
+it('rejects chamber/period mismatches under /sitzunghis/ as upstream_contract', async () => {
+  const bad = row('II', 91, '1925-07-08', 'NRSITZ');
+  bad[1] = '/sitzunghis/BR1RP/NRSITZ/91';
+  stubParliament((url) =>
+    url.pathname === '/robots.txt' ? robots() : Response.json(envelope([bad])),
+  );
+  const failed = await runToolContract(searchSittings, { date_from: '1920-01-01' });
+  expect(failed.structuredContent).toMatchObject({
+    error: { code: JsonRpcErrorCode.SerializationError, data: { reason: 'upstream_contract' } },
   });
 });

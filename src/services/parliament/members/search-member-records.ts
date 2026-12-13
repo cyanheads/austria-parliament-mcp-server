@@ -1,5 +1,5 @@
 /** Filter-409 member roster selection and projection. */
-import { z } from '@cyanheads/mcp-ts-core';
+import { type ContextLogger, z } from '@cyanheads/mcp-ts-core';
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../blank-as-unset.js';
 import {
@@ -10,6 +10,7 @@ import {
   upstreamContract,
   viennaTimestamp,
 } from '../common.js';
+import { resolvePageLimit } from '../page-limit.js';
 import { ORIGIN } from '../parliament-origin.js';
 import {
   CURRENT_PERIOD,
@@ -23,8 +24,8 @@ import {
   chamberSchema,
   type mandateSchema,
   memberCredit,
+  memberPaginationInput,
   type memberSummarySchema,
-  paginationInput,
 } from './member-schemas.js';
 
 const prefix = 'ATTR_JSON.mandate_detail.';
@@ -91,7 +92,7 @@ export const memberFilters = {
   ),
 };
 
-const searchInput = z.strictObject({ ...memberFilters, ...paginationInput });
+const searchInput = z.strictObject({ ...memberFilters, ...memberPaginationInput });
 type SearchInput = z.infer<typeof searchInput>;
 type Mandate = z.infer<typeof mandateSchema>;
 type Member = z.infer<typeof memberSummarySchema>;
@@ -225,19 +226,27 @@ function parseMember(row: FilterRow) {
 const germanNames = new Intl.Collator('de-AT');
 
 /** Search the scoped roster and apply all chamber, period and affiliation constraints to each mandate. */
-export async function searchMemberRecords(input: SearchInput, signal: AbortSignal) {
+export async function searchMemberRecords(
+  input: SearchInput,
+  signal: AbortSignal,
+  log?: ContextLogger,
+) {
   const { chamber, gender, presidents_only, name_contains, page, sitting_on } = input;
   const allPeriods = typeof input.period === 'string' && input.period.toLowerCase() === 'all';
-  const needle = name_contains && fold(name_contains);
+  const needle = name_contains !== undefined ? fold(name_contains) : undefined;
+  const hasSearchableName = needle !== undefined && needle.trim() !== '';
   if (allPeriods) {
     if (sitting_on !== undefined)
       throw invalid('Supply a concrete period or omit period when using sitting_on.');
     if (chamber !== 'NR' && chamber !== 'BR')
       throw invalid('An all-period name search is only available for NR and BR.');
-    if (!needle) throw invalid('Supply a nonblank name_contains for an all-period search.');
+    if (!hasSearchableName)
+      throw invalid('Supply a nonblank name_contains for an all-period search.');
     if (affiliationKeys.some(([field]) => input[field] !== undefined))
       throw invalid('Supply a concrete period when filtering by affiliation.');
   }
+  if (name_contains !== undefined && !hasSearchableName)
+    throw invalid('name_contains must contain at least one searchable character.');
   const scope = allPeriods ? null : scopeFor(input);
   const period = scope ? scopeCode(scope.concurrent ?? scope.era) : 'all';
   if (
@@ -249,7 +258,6 @@ export async function searchMemberRecords(input: SearchInput, signal: AbortSigna
   ) {
     throw invalid(`Period ${period} for ${chamber} does not cover ${sitting_on}.`);
   }
-  const limit = Math.min(input.limit, 100);
   const dimensions: Record<string, string[]> = {
     [`${prefix}gremium_name`]: [chamberNames[chamber]],
   };
@@ -277,6 +285,8 @@ export async function searchMemberRecords(input: SearchInput, signal: AbortSigna
   if (gender) dimensions.GESCHL_CODE = [gender];
   if (presidents_only) dimensions.PRAES = ['J'];
 
+  const resolvedLimit = resolvePageLimit('atparl_search_members', input.limit, log);
+  const limit = resolvedLimit.limit;
   const source = getSource();
   const policy = await source.delistings(signal);
   const { rows, lastSync } = await source.filter(409, dimensions, { showAll: true }, signal);
@@ -313,8 +323,8 @@ export async function searchMemberRecords(input: SearchInput, signal: AbortSigna
   const items = candidates.filter((member) => !policy.blocked(member.url));
   const withheld = candidates.length - items.length;
   const club = affiliations.find(({ field }) => field === 'club')?.value;
-  const notices = [];
-  if (input.limit > limit) notices.push('The requested limit was clamped to 100.');
+  const notices: string[] = [];
+  if (resolvedLimit.notice) notices.push(resolvedLimit.notice);
   if (!count) {
     const where = allPeriods ? 'across all periods' : `in ${period}`;
     notices.push(`No members matched ${chamber} ${where} with the requested filters.`);

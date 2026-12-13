@@ -37,6 +37,6 @@ export const searchItems = tool('atparl_search_items', {
       thrownBy: 'service',
     },
   ],
-  handler: (input, ctx) => searchItemIndex(input, ctx.signal),
+  handler: (input, ctx) => searchItemIndex(input, ctx.signal, ctx.log),
   format: formatRecord,
 });

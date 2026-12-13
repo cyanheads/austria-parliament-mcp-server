@@ -3,9 +3,9 @@ import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { formatRecord } from '../../../services/parliament/common.js';
 import {
+  memberPaginationInput,
   memberSourceSchema,
   memberSummarySchema,
-  paginationInput,
   paginationOutput,
 } from '../../../services/parliament/members/member-schemas.js';
 import {
@@ -18,7 +18,7 @@ export const searchMembers = tool('atparl_search_members', {
   description:
     'Find Austrian parliamentary members by current or former name, period, chamber and mandate affiliation. Use sitting_on for a dated roster or period all with a name for the full Nationalrat or Bundesrat register. Pass a returned PAD to atparl_get_member for biography, public functions or plenary speech links.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
-  input: z.strictObject({ ...memberFilters, ...paginationInput }),
+  input: z.strictObject({ ...memberFilters, ...memberPaginationInput }),
   output: z.object({
     ...paginationOutput,
     has_more: z.boolean().describe('Whether another candidate page is available'),
@@ -47,6 +47,6 @@ export const searchMembers = tool('atparl_search_members', {
       thrownBy: 'service',
     },
   ],
-  handler: (input, ctx) => searchMemberRecords(input, ctx.signal),
+  handler: (input, ctx) => searchMemberRecords(input, ctx.signal, ctx.log),
   format: formatRecord,
 });

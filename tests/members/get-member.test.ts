@@ -5,6 +5,7 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { getMember } from '@/mcp-server/tools/definitions/get-member.tool.js';
 import { sittingPath } from '@/services/parliament/proceedings/sitting-path.js';
 import { periodCode } from '@/services/parliament/reference-data.js';
+import { expectStrictLimitRejection } from '../helpers/page-limit.js';
 import { contentText, filterEnvelope, origin, robots, stubParliament } from '../source/fixtures.js';
 
 afterEach(() => vi.unstubAllGlobals());
@@ -12,7 +13,7 @@ afterEach(() => vi.unstubAllGlobals());
 it('projects licensed person fields and orders speeches by recorded position across pages', async () => {
   const sitting = '<a href="/sitzung/XXVIII/NRSITZ/8?selectedStage=111">8. Sitzung</a>';
   const protocol = '/dokument/XXVIII/NRSITZ/8/fname.html';
-  const video = '/aktuelles/mediathek/abc?TS=1764601240';
+  const video = '/aktuelles/mediathek/abc?TS=1764687640';
   const request = stubParliament((url, init) => {
     if (url.pathname === '/robots.txt') return robots('/person/801', '/aktuelles/mediathek/abc');
     if (url.pathname === '/person/802') {
@@ -129,20 +130,20 @@ it('projects licensed person fields and orders speeches by recorded position acr
   });
   expect(contentText(second)).toContain('#RN/130>)');
   expect(JSON.stringify(second)).not.toMatch(/Musterprojekt Glockenblume|Second synthetic subject/);
-  const tail = await runToolContract(getMember, { ...input, page: 3, limit: 101 });
+  const tail = await runToolContract(getMember, { ...input, page: 3, limit: 1301 });
   expect(tail.structuredContent).toMatchObject({
     speeches: {
       count: 4,
       items: [],
-      limit: 100,
+      limit: 1300,
       next_page: null,
       notices: [
-        'The requested limit was clamped to 100.',
+        'Requested limit 1301 was clamped to 1300.',
         'This page is beyond the end of the matching items.',
       ],
     },
   });
-  expect(contentText(tail)).toContain('clamped to 100');
+  expect(contentText(tail)).toContain('clamped to 1300');
   expect(contentText(tail)).toContain('This page is beyond the end of the matching items.');
   expect(request).toHaveBeenCalledTimes(3);
 });
@@ -502,4 +503,311 @@ it('filters cached Filter 251 speeches locally by concurrent NR period without m
   // Only 3 network requests total: /robots.txt, /person/2979, and ONE Filter 251 fetch.
   expect(request).toHaveBeenCalledTimes(3);
   expect(request.mock.calls.filter(([url]) => String(url).includes('/data/251'))).toHaveLength(1);
+});
+
+it('derives speech date and UTC intra-day order from valid TS and emits fallback notice only for visible fallback rows', async () => {
+  vi.resetModules();
+  const { getMember: isolatedTool } = await import(
+    '@/mcp-server/tools/definitions/get-member.tool.js'
+  );
+  // Real multi-day sittings (32, 239, 183), CEST morning vs evening (10:00 vs 23:03),
+  // overnight midnight crossing (2025-09-24 sitting with 00:18 speech on 2025-09-25),
+  // plus zero, out-of-range, malformed, and absent TS rows.
+  const rows = [
+    // Multi-day sitting 32: fromDate 2025-06-18, TS=1750115006 -> 2025-06-16 23:03:26 UTC (evening CEST)
+    [
+      'N',
+      'XXVIII',
+      '<a href="/sitzung/XXVIII/NRSITZ/32?selectedStage=111">32. Sitzung</a>',
+      'Evening CEST speech',
+      '2025-06-18T12:00:00',
+      '<a href="/dokument/XXVIII/NRSITZ/32/fnameorig_1740953.html#62">Protokoll</a>',
+      '<a href="/aktuelles/mediathek/XXVIII/NRSITZ/32?DEBATTE=3&TS=1750115006">Video</a>',
+      '2979',
+    ],
+    // Same sitting 32, earlier same day: 2025-06-16 10:00:00 UTC -> 1750068000 (morning CEST)
+    [
+      'N',
+      'XXVIII',
+      '<a href="/sitzung/XXVIII/NRSITZ/32?selectedStage=111">32. Sitzung</a>',
+      'Morning CEST speech',
+      '2025-06-18T12:00:00',
+      '<a href="/dokument/XXVIII/NRSITZ/32/fnameorig_1740953.html#10">Protokoll</a>',
+      '<a href="/aktuelles/mediathek/XXVIII/NRSITZ/32?DEBATTE=1&TS=1750068000">Video</a>',
+      '2979',
+    ],
+    // Overnight crossing on sitting 41: fromDate 2025-09-24, TS=1758759505 -> 2025-09-25 00:18:25 UTC
+    [
+      'N',
+      'XXVIII',
+      '<a href="/sitzung/XXVIII/NRSITZ/41?selectedStage=111">41. Sitzung</a>',
+      'Post-midnight speech',
+      '2025-09-24T12:00:00',
+      '<a href="/dokument/XXVIII/NRSITZ/41/fnameorig_1760001.html#99">Protokoll</a>',
+      '<a href="/aktuelles/mediathek/XXVIII/NRSITZ/41?DEBATTE=9&TS=1758759505">Video</a>',
+      '2979',
+    ],
+    // Multi-day sitting 239: fromDate 2023-11-23, TS=1700573286 -> 2023-11-21 13:28:06 UTC
+    [
+      'N',
+      'XXVII',
+      '<a href="/sitzung/XXVII/NRSITZ/239?selectedStage=111">239. Sitzung</a>',
+      'Sitting 239 speech',
+      '2023-11-23T12:00:00',
+      '<a href="/dokument/XXVII/NRSITZ/239/fnameorig_1.html#1">Protokoll</a>',
+      '<a href="/aktuelles/mediathek/XXVII/NRSITZ/239?DEBATTE=2&TS=1700573286">Video</a>',
+      '2979',
+    ],
+    // Multi-day sitting 183: fromDate 2022-11-17, TS=1668521060 -> 2022-11-15 14:04:20 UTC
+    [
+      'N',
+      'XXVII',
+      '<a href="/sitzung/XXVII/NRSITZ/183?selectedStage=111">183. Sitzung</a>',
+      'Sitting 183 speech',
+      '2022-11-17T12:00:00',
+      '<a href="/dokument/XXVII/NRSITZ/183/fnameorig_2.html#1">Protokoll</a>',
+      '<a href="/aktuelles/mediathek/XXVII/NRSITZ/183?DEBATTE=2&TS=1668521060">Video</a>',
+      '2979',
+    ],
+    // Zero TS -> fallback to fromDate
+    [
+      'N',
+      'XXVI',
+      '<a href="/sitzung/XXVI/NRSITZ/66?selectedStage=111">66. Sitzung</a>',
+      'Zero TS speech',
+      '2019-03-27T12:00:00',
+      '',
+      '<a href="/aktuelles/mediathek/XXVI/NRSITZ/66?TS=0">Video</a>',
+      '2979',
+    ],
+    // Out-of-range (12-digit) TS -> fallback to fromDate
+    [
+      'N',
+      'XXVI',
+      '<a href="/sitzung/XXVI/NRSITZ/53?selectedStage=111">53. Sitzung</a>',
+      'Out-of-range TS speech',
+      '2018-12-11T12:00:00',
+      '',
+      '<a href="/aktuelles/mediathek/XXVI/NRSITZ/53?TS=999999999999">Video</a>',
+      '2979',
+    ],
+    // Malformed TS -> fallback to fromDate
+    [
+      'B',
+      'XXVI',
+      '<a href="/sitzung/BR/BRSITZ/886?selectedStage=111">886. Sitzung</a>',
+      'Malformed TS speech',
+      '2018-12-06T12:00:00',
+      '',
+      '<a href="/aktuelles/mediathek/BR/BRSITZ/886?TS=abc">Video</a>',
+      '2979',
+    ],
+    // Missing TS on delisted sitting -> withheld (should NOT trigger fallback notice alone)
+    [
+      'B',
+      'XXV',
+      '<a href="/sitzung/BR/BRSITZ/800?selectedStage=111">800. Sitzung</a>',
+      'Delisted fallback speech',
+      '2017-01-10T12:00:00',
+      '',
+      '',
+      '2979',
+    ],
+  ];
+  const request = stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots('/gegenstand/BR/BRSITZ/800');
+    if (url.pathname === '/person/2979') {
+      return Response.json({
+        content: { headingbox: { title: 'Test Member 2979' }, personInfo: { pad_intern: 2979 } },
+      });
+    }
+    return Response.json(
+      filterEnvelope(
+        ['GREMIUM', 'GP_CODE', 'SITZUNG', 'Rede', 'fromDate', '', '', 'PAD_INTERN'],
+        rows,
+      ),
+    );
+  });
+
+  // Page 1 (limit 5): all 5 rows have valid TS -> no fallback notice; morning sorts before evening CEST.
+  const page1 = await runToolContract(isolatedTool, {
+    pad: '2979',
+    include_speeches: true,
+    page: 1,
+    limit: 5,
+  });
+  expect(page1.structuredContent).toMatchObject({
+    speeches: {
+      count: 9,
+      notices: [],
+      items: [
+        { sitting: '41. Sitzung', date: '2025-09-25', agenda_label: 'Post-midnight speech' },
+        { sitting: '32. Sitzung', date: '2025-06-16', agenda_label: 'Morning CEST speech' },
+        { sitting: '32. Sitzung', date: '2025-06-16', agenda_label: 'Evening CEST speech' },
+        { sitting: '239. Sitzung', date: '2023-11-21', agenda_label: 'Sitting 239 speech' },
+        { sitting: '183. Sitzung', date: '2022-11-15', agenda_label: 'Sitting 183 speech' },
+      ],
+    },
+  });
+  expect(contentText(page1)).toContain('2025-06-16');
+  expect(contentText(page1)).toContain('2025-09-25');
+  expect(contentText(page1)).not.toContain('sitting index date');
+
+  // Page 2 (limit 5): rows 5..8 (3 visible fallbacks + 1 delisted) emit exactly one fallback notice.
+  const page2 = await runToolContract(isolatedTool, {
+    pad: '2979',
+    include_speeches: true,
+    page: 2,
+    limit: 5,
+  });
+  const page2Parsed = isolatedTool.output.parse(page2.structuredContent);
+  expect(page2Parsed.speeches?.items.map((item) => item.date)).toEqual([
+    '2019-03-27',
+    '2018-12-11',
+    '2018-12-06',
+  ]);
+  expect(page2Parsed.speeches?.withheld).toBe(1);
+  expect(page2Parsed.speeches?.notices).toHaveLength(1);
+  expect(page2Parsed.speeches?.notices[0]).toMatch(/sitting index date/i);
+  expect(contentText(page2)).toMatch(/sitting index date/i);
+
+  // Period XXV has ONLY the delisted fallback row -> all withheld -> NO fallback notice.
+  const onlyWithheld = await runToolContract(isolatedTool, {
+    pad: '2979',
+    include_speeches: true,
+    period: 'XXV',
+  });
+  expect(onlyWithheld.structuredContent).toMatchObject({
+    speeches: {
+      count: 1,
+      withheld: 1,
+      withheld_reason: 'delisted',
+      items: [],
+      notices: [],
+    },
+  });
+  expect(contentText(onlyWithheld)).not.toMatch(/sitting index date/i);
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('honors speech limits up to 1300, clamps above 1300 with notice, and rejects pre-network when ATPARL_CLAMP_LIMITS=false', async () => {
+  vi.resetModules();
+  const { getMember: isolatedTool } = await import(
+    '@/mcp-server/tools/definitions/get-member.tool.js'
+  );
+  const request = stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    if (url.pathname === '/person/888') {
+      return Response.json({
+        content: { headingbox: { title: 'Cap Member' }, personInfo: { pad_intern: 888 } },
+      });
+    }
+    return Response.json(
+      filterEnvelope(
+        ['GREMIUM', 'GP_CODE', 'SITZUNG', 'Rede', 'fromDate', '', '', 'PAD_INTERN'],
+        [
+          [
+            'N',
+            'XXVIII',
+            '<a href="/sitzung/XXVIII/NRSITZ/1">1. Sitzung</a>',
+            'Speech',
+            '2025-01-10T12:00:00',
+            '',
+            '<a href="/aktuelles/mediathek/XXVIII/NRSITZ/1?TS=1736506800">Video</a>',
+            '888',
+          ],
+        ],
+      ),
+    );
+  });
+
+  const withinCap = await runToolContract(isolatedTool, {
+    pad: '888',
+    include_speeches: true,
+    limit: 1300,
+  });
+  expect(withinCap.structuredContent).toMatchObject({
+    speeches: { limit: 1300, count: 1, notices: [] },
+  });
+
+  const clamped = await runToolContract(isolatedTool, {
+    pad: '888',
+    include_speeches: true,
+    limit: 1301,
+  });
+  expect(clamped.structuredContent).toMatchObject({
+    speeches: {
+      limit: 1300,
+      count: 1,
+      notices: ['Requested limit 1301 was clamped to 1300.'],
+    },
+  });
+  expect(contentText(clamped)).toContain('Requested limit 1301 was clamped to 1300.');
+
+  await expectStrictLimitRejection(
+    async () => (await import('@/mcp-server/tools/definitions/get-member.tool.js')).getMember,
+    { pad: '888', include_speeches: true, limit: 1301 },
+    1300,
+  );
+  expect(request).toHaveBeenCalledTimes(3);
+});
+
+it('canonicalizes /sitzunghis/ sitting links in member speeches and applies robots delistings to them', async () => {
+  vi.resetModules();
+  const { getMember: isolatedTool } = await import(
+    '@/mcp-server/tools/definitions/get-member.tool.js'
+  );
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots('/gegenstand/XXVIII/NRSITZ/82');
+    if (url.pathname === '/person/889') {
+      return Response.json({
+        content: { headingbox: { title: 'Same-Day Speaker' }, personInfo: { pad_intern: 889 } },
+      });
+    }
+    return Response.json(
+      filterEnvelope(
+        ['GREMIUM', 'GP_CODE', 'SITZUNG', 'Rede', 'fromDate', '', '', 'PAD_INTERN'],
+        [
+          [
+            'N',
+            'XXVIII',
+            '<a href="/sitzunghis/XXVIII/NRSITZ/81">81. Sitzung</a>',
+            'Debate',
+            '2026-12-11T12:00:00',
+            '',
+            '<a href="/aktuelles/mediathek/XXVIII/NRSITZ/81?TS=1796986800">Video</a>',
+            '889',
+          ],
+          [
+            'N',
+            'XXVIII',
+            '<a href="/sitzunghis/XXVIII/NRSITZ/82">82. Sitzung</a>',
+            'Delisted Debate',
+            '2026-12-12T12:00:00',
+            '',
+            '<a href="/aktuelles/mediathek/XXVIII/NRSITZ/82?TS=1797073200">Video</a>',
+            '889',
+          ],
+        ],
+      ),
+    );
+  });
+
+  const result = await runToolContract(isolatedTool, { pad: '889', include_speeches: true });
+  expect(result.structuredContent).toMatchObject({
+    found: true,
+    speeches: {
+      count: 2,
+      withheld: 1,
+      withheld_reason: 'delisted',
+      items: [
+        {
+          sitting: '81. Sitzung',
+          sitting_url: `${origin}/gegenstand/XXVIII/NRSITZ/81`,
+        },
+      ],
+    },
+  });
+  expect(contentText(result)).toContain(`${origin}/gegenstand/XXVIII/NRSITZ/81`);
+  expect(contentText(result)).not.toContain('NRSITZ/82');
 });

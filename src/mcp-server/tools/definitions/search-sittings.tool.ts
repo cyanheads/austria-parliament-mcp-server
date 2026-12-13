@@ -11,6 +11,7 @@ import {
   upstreamContract,
   viennaTimestamp,
 } from '../../../services/parliament/common.js';
+import { resolvePageLimit } from '../../../services/parliament/page-limit.js';
 import { ORIGIN } from '../../../services/parliament/parliament-origin.js';
 import { isLicensedDocumentPath } from '../../../services/parliament/proceedings/document-path.js';
 import {
@@ -70,7 +71,7 @@ export const searchSittings = tool('atparl_search_sittings', {
       .positive()
       .default(25)
       .describe(
-        'Candidate sittings per page. Maximum effective size is 100, with a notice when reduced.',
+        'Candidate sittings per page. Maximum effective size is 2,300, with a notice when reduced.',
       ),
   }),
   output: z.strictObject({
@@ -168,7 +169,8 @@ export const searchSittings = tool('atparl_search_sittings', {
           ? null
           : CURRENT_PERIOD
         : sittingPeriod(input.period);
-    const limit = Math.min(input.limit, 100);
+    const resolvedLimit = resolvePageLimit('atparl_search_sittings', input.limit, ctx.log);
+    const limit = resolvedLimit.limit;
     const dimensions: Record<string, string[]> = {
       NBVS: chamber ? [chamber === 'NR' ? 'NRSITZ' : 'BRSITZ'] : ['NRSITZ', 'BRSITZ'],
     };
@@ -228,7 +230,7 @@ export const searchSittings = tool('atparl_search_sittings', {
     const coverageStart = coverageStarts[chamber ?? 'NR'];
     const beforeCoverage = date_from ? date_from < coverageStart : date_to !== undefined;
     const notices: string[] = [];
-    if (input.limit > limit) notices.push('The requested limit was clamped to 100.');
+    if (resolvedLimit.notice) notices.push(resolvedLimit.notice);
     if (!rows.length)
       notices.push('No published sittings match the effective period and date window.');
     if (rows.length && !candidates.length) notices.push(beyondEndNotice);

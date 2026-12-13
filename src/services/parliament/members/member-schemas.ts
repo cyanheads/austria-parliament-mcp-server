@@ -14,8 +14,8 @@ export const padSchema = z
   .regex(/^[1-9][0-9]*$/)
   .describe('Decimal Parliament person identifier from atparl_search_members.');
 
-/** Shared list controls for member search and speech history. */
-export const paginationInput = {
+/** List controls for member roster search (`atparl_search_members`). */
+export const memberPaginationInput = {
   page: z.number().int().positive().default(1).describe('One-based page number'),
   limit: z
     .number()
@@ -23,7 +23,25 @@ export const paginationInput = {
     .positive()
     .default(25)
     .describe(
-      'Candidate records per page. Maximum effective size is 100, with a notice when reduced.',
+      'Candidate records per page. Maximum effective size is 800, with a notice when reduced.',
+    ),
+};
+
+/** Optional list controls for member plenary speeches (`atparl_get_member`). */
+export const speechPaginationInput = {
+  page: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe('One-based speech page, defaults to 1 when speeches are included'),
+  limit: z
+    .number()
+    .int()
+    .positive()
+    .optional()
+    .describe(
+      'Candidate speech entries per page when include_speeches is true. Defaults to 25, with a maximum effective size of 1,300 and a notice when reduced.',
     ),
 };
 

@@ -9,9 +9,10 @@ import {
   memberFunctionSchema,
   memberSourceSchema,
   padSchema,
-  paginationInput,
   speechesSchema,
+  speechPaginationInput,
 } from '../../../services/parliament/members/member-schemas.js';
+import { resolvePageLimit } from '../../../services/parliament/page-limit.js';
 import { sittingPeriod } from '../../../services/parliament/proceedings/sitting-path.js';
 
 /** Look up a member, including optional paginated plenary speech references. */
@@ -33,16 +34,7 @@ export const getMember = tool('atparl_get_member', {
     ).describe(
       'Concurrent Nationalrat legislative period (Roman code or Arabic number) to filter plenary speeches when include_speeches is true. Matches both Nationalrat and Bundesrat speeches from that period.',
     ),
-    page: paginationInput.page
-      .removeDefault()
-      .optional()
-      .describe('One-based speech page, defaults to 1 when speeches are included'),
-    limit: paginationInput.limit
-      .removeDefault()
-      .optional()
-      .describe(
-        'Candidate speech entries per page when include_speeches is true. Defaults to 25, with a maximum effective size of 100 and a notice when reduced.',
-      ),
+    ...speechPaginationInput,
   }),
   output: z.object({
     found: z.boolean().describe('Whether the public person record is available'),
@@ -89,7 +81,7 @@ export const getMember = tool('atparl_get_member', {
       thrownBy: 'service',
     },
   ],
-  handler(input, ctx) {
+  async handler(input, ctx) {
     if (
       !input.include_speeches &&
       (input.page !== undefined || input.limit !== undefined || input.period !== undefined)
@@ -105,17 +97,24 @@ export const getMember = tool('atparl_get_member', {
       );
     }
     const period = input.period !== undefined ? sittingPeriod(input.period) : undefined;
-    return getMemberRecord(
+    const resolvedLimit = input.include_speeches
+      ? resolvePageLimit('atparl_get_member', input.limit ?? 25, ctx.log)
+      : undefined;
+    const result = await getMemberRecord(
       input.pad,
-      input.include_speeches
+      resolvedLimit
         ? {
             page: input.page ?? 1,
-            limit: input.limit ?? 25,
+            limit: resolvedLimit.limit,
             ...(period !== undefined ? { period } : {}),
           }
         : null,
       ctx.signal,
     );
+    if (result.found && result.speeches && resolvedLimit?.notice) {
+      result.speeches.notices.unshift(resolvedLimit.notice);
+    }
+    return result;
   },
   format: formatRecord,
 });
