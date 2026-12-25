@@ -1835,6 +1835,15 @@ it.each([
     doktyp: 'RVVB',
     citation: '1909 d.B.',
   },
+  {
+    id: 'XXVII/I/1298',
+    gp_code: 'XXVII',
+    nr_gp_code: 'XXVII',
+    ityp: 'I',
+    inr: 1298,
+    doktyp: 'RVESM',
+    citation: '1298 d.B.',
+  },
 ])(
   'classifies verified out-of-scope shared-path subtype ($doktyp) as unsupported_family',
   async ({ id, gp_code, nr_gp_code, ityp, inr, doktyp, citation }) => {
@@ -1933,6 +1942,15 @@ it('preserves delisting precedence, contract checks, and supported subtypes on s
         doktyp: 'APNR-BR',
         zitation: '11417/BR d.B.',
       });
+    if (url.pathname === '/gegenstand/BR/I-BR/11418')
+      return history({
+        gp_code: 'BR',
+        nr_gp_code: 'XXVII',
+        ityp: 'I-BR',
+        inr: 11418,
+        doktyp: 'RVESM',
+        zitation: '11418/BR d.B.',
+      });
     expect(url.pathname).toBe('/gegenstand/BR/I-BR/11416');
     return history({
       gp_code: 'BR',
@@ -1970,7 +1988,13 @@ it('preserves delisting precedence, contract checks, and supported subtypes on s
     citation: '1501 d.B.',
   });
 
-  for (const id of ['XXV/I/1502', 'XXV/I/1503', 'BR/I-BR/11415', 'BR/I-BR/11417']) {
+  for (const id of [
+    'XXV/I/1502',
+    'XXV/I/1503',
+    'BR/I-BR/11415',
+    'BR/I-BR/11417',
+    'BR/I-BR/11418',
+  ]) {
     const failed = await runToolContract(getItem, { id });
     expect(failed.structuredContent).toMatchObject({
       error: {
@@ -1990,6 +2014,84 @@ it('preserves delisting precedence, contract checks, and supported subtypes on s
     citation: '11416/BR d.B.',
   });
   expect(request.mock.calls.some(([url]) => String(url).includes(robotsBlocked))).toBe(false);
+});
+
+it('resolves plenary ESM resolutions (BSESMP) on the BSESM path by ID, citation, and URL', async () => {
+  const path = '/gegenstand/XXV/BSESM/1';
+  const request = stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(url.pathname).toBe(path);
+    return history({
+      gp_code: 'XXV',
+      nr_gp_code: 'XXV',
+      ityp: 'BSESM',
+      inr: 1,
+      doktyp: 'BSESMP',
+      type: 'Beschluss ESM',
+      zitation: '1/BSESM',
+      title: 'Ermächtigung der österreichischen Vertreterin im ESM',
+      einlangen: '2014-10-23T00:00:00',
+      stages: [{ date: '23.10.2014', text: 'Beschluss ESM ', priority: 1 }],
+      documents: [
+        {
+          title: 'Beschlussformel NR',
+          documents: [{ link: '/dokument/XXV/BSESM/1/fnameorig_370673.html', type: 'HTML' }],
+        },
+      ],
+      reference: [
+        {
+          text: 'Hauptgegenstand des Berichts',
+          subject: 'Antrag auf Ermächtigung im ESM',
+          zitation: '264 d.B.',
+          url: '/gegenstand/XXV/I/264',
+        },
+      ],
+    });
+  });
+
+  const byId = await runToolContract(getItem, { id: 'XXV/BSESM/1' });
+  expect(byId.structuredContent).toMatchObject({
+    found: true,
+    id: 'XXV/BSESM/1',
+    citation: '1/BSESM',
+    chamber: 'NR',
+    period: 'XXV',
+    type: 'resolution',
+    subtype: 'BSESMP',
+    subtype_label: 'Beschluss ESM',
+    entry_date: '2014-10-23',
+    documents: [
+      {
+        title: 'Beschlussformel NR',
+        alternatives: [
+          { format: 'HTML', url: `${origin}/dokument/XXV/BSESM/1/fnameorig_370673.html` },
+        ],
+      },
+    ],
+    related_items: [{ id: 'XXV/I/264', citation: '264 d.B.' }],
+  });
+  for (const token of ['XXV/BSESM/1', '1/BSESM', 'BSESMP', 'Beschlussformel NR', 'XXV/I/264'])
+    expect(contentText(byId)).toContain(token);
+
+  const byCitation = await runToolContract(getItem, {
+    citation: '1/BSESM',
+    period: 25,
+    fields: ['documents'],
+  });
+  expect(byCitation.structuredContent).toMatchObject({
+    found: true,
+    id: 'XXV/BSESM/1',
+    subtype: 'BSESMP',
+  });
+  expect(contentText(byCitation)).toContain('BSESMP');
+
+  const byUrl = await runToolContract(getItem, { url: origin + path, fields: ['stages'] });
+  expect(byUrl.structuredContent).toMatchObject({
+    found: true,
+    id: 'XXV/BSESM/1',
+    subtype: 'BSESMP',
+  });
+  expect(request).toHaveBeenCalledTimes(2);
 });
 
 it('includes stage dates on votes across phases, top-level stages, and undated stages', async () => {

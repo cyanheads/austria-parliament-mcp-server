@@ -186,7 +186,7 @@ function speeches(
 
 const unsupportedSharedSubtypes: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ['BR/I-BR', new Set(['APNR-BR'])],
-  ['NR/I', new Set(['RVS', 'EBR', 'VOLKBG', 'GABR', 'GABR13', 'RVEU', 'RVVB'])],
+  ['NR/I', new Set(['RVS', 'EBR', 'VOLKBG', 'GABR', 'GABR13', 'RVEU', 'RVVB', 'RVESM'])],
 ]);
 
 function linkKind(path: string): ItemStage['links'][number]['kind'] {

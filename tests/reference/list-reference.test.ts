@@ -50,10 +50,18 @@ it('lists historical club tags by chamber and explains an empty vocabulary', asy
   expect(contentText(empty)).toContain('period I');
 });
 
-it('advertises the two Nationalrat resolution subtypes with their verified BS path', async () => {
+it('advertises the additional Nationalrat resolution subtypes with their verified paths', async () => {
   const result = await runToolContract(listReference, { topic: 'item_types' });
   expect(result.structuredContent).toMatchObject({
     entries: expect.arrayContaining([
+      expect.objectContaining({
+        code: 'BSESMP',
+        label: 'Beschluss ESM',
+        family: 'resolution',
+        chamber: 'NR',
+        path_type: 'BSESM',
+        citation_suffix: 'BSESM',
+      }),
       expect.objectContaining({
         code: 'BSI',
         label: 'Beschluss Immunität',
@@ -72,6 +80,7 @@ it('advertises the two Nationalrat resolution subtypes with their verified BS pa
       }),
     ]),
   });
+  expect(contentText(result)).toContain('BSESMP');
   expect(contentText(result)).toContain('Beschluss Immunität');
   expect(contentText(result)).toContain('Beschluss Wahlen');
 });

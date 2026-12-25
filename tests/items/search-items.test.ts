@@ -805,6 +805,77 @@ it('discloses an unrecognized citation on its title-matched candidate page', asy
   expect(contentText(second)).toContain('2 d.B.');
 });
 
+it('searches and projects plenary ESM resolution rows (BSESMP) under the resolution family', async () => {
+  const bsesmpFields = [...fields, 'DOKTYP_LANG'];
+  const row = [
+    '/gegenstand/XXV/BSESM/1',
+    '1/BSESM',
+    'NR',
+    'XXV',
+    'BNR',
+    'BSESMP',
+    7641651,
+    'Ermächtigung der österreichischen Vertreterin im ESM',
+    '23.10.2014',
+    '5',
+    '05',
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    null,
+    'Beschluss ESM',
+  ];
+  const bodies: Record<string, unknown>[] = [];
+  stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    bodies.push(JSON.parse(String(init?.body)));
+    return Response.json({ ...filterEnvelope(bsesmpFields, [row]), count: 1, pages: 1 });
+  });
+
+  const byFamily = await runToolContract(searchItems, {
+    type: 'resolution',
+    period: 'XXV',
+    number: 1,
+  });
+  expect(byFamily.structuredContent).toMatchObject({
+    count: 1,
+    items: [
+      {
+        id: 'XXV/BSESM/1',
+        citation: '1/BSESM',
+        type: 'resolution',
+        subtype: 'BSESMP',
+        subtype_label: 'Beschluss ESM',
+        entry_date: '2014-10-23',
+      },
+    ],
+  });
+  expect(contentText(byFamily)).toContain('1/BSESM');
+  expect(contentText(byFamily)).toContain('BSESMP');
+
+  const bySubtype = await runToolContract(searchItems, {
+    type: 'resolution',
+    subtype: 'bsesmp',
+    period: 'XXV',
+  });
+  expect(bySubtype.structuredContent).toMatchObject({
+    count: 1,
+    filters: { subtype: 'BSESMP' },
+    items: [{ id: 'XXV/BSESM/1', subtype: 'BSESMP' }],
+  });
+  expect(bodies[1]).toMatchObject({
+    NRBR: ['NR'],
+    VHG: ['BNR'],
+    DOKTYP: ['BSESMP'],
+    GP_CODE: ['XXV'],
+  });
+  expect(contentText(bySubtype)).toContain('BSESMP');
+});
+
 it.each([
   { keyword: '   ' },
   { keyword: '\t\n' },

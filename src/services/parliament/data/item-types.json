@@ -331,6 +331,21 @@
           "count": 4
         },
         {
+          "doktyp": "BSESMP",
+          "label": "Beschluss ESM",
+          "sample": {
+            "citation": "1/BSESM",
+            "citation_form": "slash",
+            "citation_suffix": "BSESM",
+            "ityp": "BSESM",
+            "path": "/gegenstand/XXV/BSESM/1",
+            "row_label": "Beschluss ESM",
+            "vhg2": "BNR",
+            "period": "XXV"
+          },
+          "count": null
+        },
+        {
           "doktyp": "BSE",
           "label": "Beschluss - EU",
           "sample": {
