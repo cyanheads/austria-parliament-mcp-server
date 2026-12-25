@@ -1,6 +1,6 @@
 # austria-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-13 13:43:19
+Generated on: 2026-12-25 08:11:04
 
 ```text
 austria-parliament-mcp-server/
@@ -241,6 +241,7 @@ austria-parliament-mcp-server/
 ├── server.json
 ├── tsconfig.build.json
 ├── tsconfig.json
+├── tsconfig.scripts.json
 └── vitest.config.ts
 ```
 
