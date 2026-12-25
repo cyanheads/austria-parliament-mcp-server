@@ -102,13 +102,131 @@ function eligibleUrl(value: string | null | undefined, pathname: RegExp) {
   return parsed.origin === ORIGIN && pathname.test(parsed.pathname) ? url : null;
 }
 
-function surname(displayName: string): string {
+/** Normalized surname and given-name tokens parsed from a Parliament speaker label. */
+export interface ParsedSpeakerName {
+  given: string[];
+  surname: string;
+}
+
+const speakerTitleOrPrefix = new Set([
+  'bk',
+  'bm',
+  'vk',
+  'sts',
+  'lh',
+  'va',
+  'prrh',
+  'mep',
+  'bundesrat',
+  'bundesratin',
+  'berichterstatter',
+  'berichterstatterin',
+  'abgeordneter',
+  'abgeordnete',
+]);
+
+const whitespaceChar = /\s/u;
+
+function stripHtmlTags(value: string): string {
+  let open = value.indexOf('<');
+  if (open < 0) return value;
+  let out = '';
+  let emitFrom = 0;
+  let close = -1;
+  while (open >= 0) {
+    if (close <= open) {
+      close = value.indexOf('>', open + 1);
+      if (close < 0) break;
+    }
+    const nextOpen = value.indexOf('<', open + 1);
+    if (nextOpen >= 0 && nextOpen < close) {
+      open = nextOpen;
+      continue;
+    }
+    if (close > open + 1) {
+      out += value.slice(emitFrom, open);
+      emitFrom = close + 1;
+    }
+    open = nextOpen;
+  }
+  return emitFrom === 0 ? value : out + value.slice(emitFrom);
+}
+
+function stripTrailingParentheticals(value: string): string {
+  let end = value.length;
+  while (end > 0) {
+    let cursor = end;
+    while (cursor > 0 && whitespaceChar.test(value[cursor - 1] ?? '')) cursor--;
+    if (cursor < 2 || value[cursor - 1] !== ')') break;
+    const open = value.lastIndexOf('(', cursor - 2);
+    if (open < 0 || value.indexOf(')', open + 1) !== cursor - 1) break;
+    end = open;
+  }
+  return value.slice(0, end);
+}
+
+function isParenthesizedToken(token: string): boolean {
   return (
-    fold(displayName.split(',')[0]?.replace(/(?:\s*\([^)]*\))+\s*$/u, '') ?? '')
-      .trim()
-      .split(/\s+/u)
-      .at(-1) ?? ''
+    token.length >= 2 &&
+    token.startsWith('(') &&
+    token.endsWith(')') &&
+    token.indexOf(')', 1) === token.length - 1 &&
+    token.indexOf('(', 1) < 0
   );
+}
+
+function sameTokens(a: readonly string[], b: readonly string[]): boolean {
+  return a.length === b.length && a.every((token, index) => token === b[index]);
+}
+
+/** Parse normalized surname and given-name tokens from a Parliament speaker display label. */
+export function parseSpeakerName(displayName: string): ParsedSpeakerName {
+  const plain = stripHtmlTags(displayName);
+  const withoutTrailingParens = stripTrailingParentheticals(plain);
+  const commaIndex = withoutTrailingParens.indexOf(',');
+  const beforeComma =
+    commaIndex < 0 ? withoutTrailingParens : withoutTrailingParens.slice(0, commaIndex);
+  const stripped = stripTrailingParentheticals(beforeComma);
+  const tokens = fold(stripped).trim().split(/\s+/u).filter(Boolean);
+  const surname = tokens.at(-1) ?? '';
+  const given = tokens
+    .slice(0, -1)
+    .filter(
+      (token) =>
+        !token.includes('.') && !isParenthesizedToken(token) && !speakerTitleOrPrefix.has(token),
+    )
+    .flatMap((token) => token.split('-').filter(Boolean));
+  return { surname, given };
+}
+
+function matchesParsedSpeaker(a: ParsedSpeakerName, b: ParsedSpeakerName): boolean {
+  if (!a.surname || !b.surname) return false;
+  if (a.surname === b.surname) return true;
+  const aHyphenated = a.surname.includes('-');
+  if (aHyphenated === b.surname.includes('-')) return false;
+  const [plain, hyphenated] = aHyphenated ? [b.surname, a.surname] : [a.surname, b.surname];
+  const segments = hyphenated.split('-').filter(Boolean);
+  if (segments.length <= 1 || !segments.includes(plain)) return false;
+  return a.given.length > 0 && sameTokens(a.given, b.given);
+}
+
+function sameFullSpeakerName(a: ParsedSpeakerName, b: ParsedSpeakerName): boolean {
+  return (
+    a.surname !== '' &&
+    a.surname === b.surname &&
+    a.given.length > 0 &&
+    sameTokens(a.given, b.given)
+  );
+}
+
+function sameSpeakerIdentity(a: ParsedSpeakerName, b: ParsedSpeakerName): boolean {
+  if (!matchesParsedSpeaker(a, b)) return false;
+  return a.given.length === 0 || b.given.length === 0 || sameTokens(a.given, b.given);
+}
+
+/** Match two Parliament speaker labels by exact surname or corroborated hyphenated surname segment. */
+export function matchesSpeaker(a: string, b: string): boolean {
+  return matchesParsedSpeaker(parseSpeakerName(a), parseSpeakerName(b));
 }
 
 function durationSeconds(value: string | null) {
@@ -138,28 +256,78 @@ type Progress = z.infer<typeof progressSchema>;
 const presidingOfficerPattern =
   /,\s*(?:(?:(?:Zweite|Dritte)r?\s+)?Präsident(?:in)?\s+des\s+Nationalrates|(?:Vize)?Präsident(?:in)?\s+des\s+Bundesrates)$/iu;
 
+const interruptionTurnPattern =
+  /^(?:Präsidium|Ordnungsruf|Ruf zur Sache|Sitzungsunterbrechung|Wortmeldung zur Geschäftsbehandlung)$/iu;
+
+const proceduralTurnPattern =
+  /^(?:Abstimmung|Zuweisung|Fortsetzung der Abstimmung, Ergebnis der namentlichen Abstimmung)$/iu;
+
+function hasConsecutiveSpeaker(
+  speakers: readonly ParsedSpeakerName[],
+  candidate: ParsedSpeakerName,
+): boolean {
+  for (let index = 1; index < speakers.length; index++) {
+    const previous = speakers[index - 1];
+    const current = speakers[index];
+    if (
+      previous &&
+      current &&
+      sameSpeakerIdentity(previous, candidate) &&
+      sameSpeakerIdentity(current, candidate)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
 function speakingTurns(entries: Progress[], speakers: z.infer<typeof tupleSchema>[]) {
-  const surnames = new Set(speakers.map((speaker) => surname(speaker[2])));
+  const parsedSpeakers = speakers.map((speaker) => parseSpeakerName(speaker[2]));
   const turns: NonNullable<Progress['speeches']> = [];
+  let lastParsed: ParsedSpeakerName | null = null;
+  let lastWasRapporteur = false;
+  let interrupted = false;
   for (const entry of entries) {
     for (const turn of entry.speeches ?? []) {
       const name = turn.texta.trim();
-      if (
-        /^(?:Präsidium|Abstimmung|Zuweisung|Ordnungsruf|Ruf zur Sache|Sitzungsunterbrechung|Fortsetzung der Abstimmung, Ergebnis der namentlichen Abstimmung|Wortmeldung zur Geschäftsbehandlung)$/iu.test(
-          name,
-        ) ||
-        presidingOfficerPattern.test(name)
-      )
+      if (interruptionTurnPattern.test(name) || presidingOfficerPattern.test(name)) {
+        if (turns.length > 0) interrupted = true;
         continue;
-      const last = turns.at(-1);
-      const nameKey = surname(name);
-      if (last && /\(fortsetzend\)$/iu.test(name) && surname(last.texta) === nameKey) continue;
-      if (
-        (/^Berichterstatter(?:in)?\s/iu.test(name) ||
-          /\(zur Geschäftsbehandlung\)$/iu.test(name)) &&
-        !surnames.has(nameKey)
-      )
+      }
+      if (proceduralTurnPattern.test(name)) {
+        interrupted = false;
         continue;
+      }
+      const parsed = parseSpeakerName(name);
+      if (
+        lastParsed &&
+        /\(fortsetzend\)$/iu.test(name) &&
+        matchesParsedSpeaker(lastParsed, parsed)
+      ) {
+        interrupted = false;
+        continue;
+      }
+      const isRapporteur = /^Berichterstatter(?:in)?\s/iu.test(name);
+      const isProcedurePoint = /\(zur Geschäftsbehandlung\)$/iu.test(name);
+      if (isRapporteur || isProcedurePoint) {
+        if (!parsedSpeakers.some((speaker) => matchesParsedSpeaker(speaker, parsed))) {
+          if (isProcedurePoint && turns.length > 0) interrupted = true;
+          continue;
+        }
+      } else if (
+        lastParsed &&
+        !lastWasRapporteur &&
+        interrupted &&
+        sameFullSpeakerName(lastParsed, parsed) &&
+        parsedSpeakers.some((speaker) => sameSpeakerIdentity(speaker, parsed)) &&
+        !hasConsecutiveSpeaker(parsedSpeakers, parsed)
+      ) {
+        interrupted = false;
+        continue;
+      }
+      interrupted = false;
+      lastParsed = parsed;
+      lastWasRapporteur = isRapporteur;
       turns.push(turn);
     }
   }
@@ -209,9 +377,7 @@ function assignProgress(debates: Debate[], progress: Progress[], videoPath: RegE
       previous &&
       assigned.has(debateKey(previous.id, previous.part)) &&
       turns.length === speakers.length &&
-      speakers.every(
-        (speaker, index) => surname(speaker[2]) === surname(turns[index]?.texta ?? ''),
-      );
+      speakers.every((speaker, index) => matchesSpeaker(speaker[2], turns[index]?.texta ?? ''));
     const debate =
       exact ??
       (soleContinuation
@@ -379,11 +545,11 @@ export function projectSitting(
     }
     const speakers = debate.speeches ?? [];
     const rawSources = speakingTurns(alignmentByDebate.assigned.get(id) ?? [], speakers);
+    const parsedSpeakers = speakers.map((speaker) => parseSpeakerName(speaker[2]));
     const mismatchAt = (turns: typeof rawSources) =>
-      speakers.findIndex((speaker, speakerIndex) => {
+      parsedSpeakers.findIndex((speaker, speakerIndex) => {
         const source = turns[speakerIndex];
-        const speakerSurname = surname(speaker[2]);
-        return !source || !speakerSurname || speakerSurname !== surname(source.texta);
+        return !source || !matchesParsedSpeaker(speaker, parseSpeakerName(source.texta));
       });
     const unassigned = alignmentByDebate.unassigned.has(id);
     const initialMismatch = mismatchAt(rawSources);
