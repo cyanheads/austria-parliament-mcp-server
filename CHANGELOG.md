@@ -2,6 +2,10 @@
 
 All notable changes to this project. Each entry links to its full per-version file in [changelog/](changelog/).
 
+## [0.4.0](changelog/0.4.x/0.4.0.md) — 2026-12-27
+
+Check the Austrian parliamentary calendar, look up committee membership on a given date and follow debate links across multi-day sittings.
+
 ## [0.3.4](changelog/0.3.x/0.3.4.md) — 2026-12-25
 
 Align hyphenated surnames and resumed speaker turns in sitting records, classify RVESM items as unsupported_family, register BSESMP plenary resolutions, and update to @cyanheads/mcp-ts-core ^0.13.27.

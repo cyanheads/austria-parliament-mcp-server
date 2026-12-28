@@ -1,6 +1,6 @@
 # austria-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-28 02:53:06
+Generated on: 2026-12-28 03:18:51
 
 ```text
 austria-parliament-mcp-server/
@@ -27,6 +27,7 @@ austria-parliament-mcp-server/
 │   ├── 0.1.x/
 │   ├── 0.2.x/
 │   ├── 0.3.x/
+│   ├── 0.4.x/
 │   └── template.md
 ├── docs/
 │   └── design.md
