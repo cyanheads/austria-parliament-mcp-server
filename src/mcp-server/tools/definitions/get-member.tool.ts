@@ -6,6 +6,7 @@ import { formatRecord } from '../../../services/parliament/common.js';
 import { getMemberRecord } from '../../../services/parliament/members/get-member-record.js';
 import {
   biographySchema,
+  committeeRole,
   memberFunctionSchema,
   memberSourceSchema,
   padSchema,
@@ -18,10 +19,16 @@ import { sittingPeriod } from '../../../services/parliament/proceedings/sitting-
 /** Look up a member, including optional paginated plenary speech references. */
 export const getMember = tool('atparl_get_member', {
   description:
-    'Read an Austrian parliamentary member’s public mandate and function history and biography by PAD, with optional paginated plenary speech links filterable by legislative period.',
+    'Read an Austrian parliamentary member’s public mandate and function history and biography by PAD. Optionally include committee roles or paginated plenary speech links filterable by legislative period.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({
     pad: padSchema,
+    include_committees: z
+      .boolean()
+      .default(false)
+      .describe(
+        'Include all recorded committee roles since the XX. GP, independent of speech filters.',
+      ),
     include_speeches: z
       .boolean()
       .default(false)
@@ -57,6 +64,17 @@ export const getMember = tool('atparl_get_member', {
     biography: biographySchema
       .optional()
       .describe('Published birth, occupation, career and education details'),
+    committees: z
+      .array(committeeRole)
+      .optional()
+      .describe('Committee history when requested for an available member'),
+    committee_source: memberSourceSchema
+      .optional()
+      .describe('Committee membership register and licence'),
+    committee_notices: z
+      .array(z.string().describe('Coverage notice'))
+      .optional()
+      .describe('Limitations of the committee history'),
     speeches: speechesSchema
       .optional()
       .describe(
@@ -76,7 +94,7 @@ export const getMember = tool('atparl_get_member', {
     {
       reason: 'upstream_contract',
       code: JsonRpcErrorCode.SerializationError,
-      when: 'The person record or speech index returned an incompatible response.',
+      when: 'The person record, committee register or speech index returned an incompatible response.',
       recovery: 'Retry once and retain the request ID if the error persists.',
       thrownBy: 'service',
     },
@@ -109,7 +127,10 @@ export const getMember = tool('atparl_get_member', {
             ...(period !== undefined ? { period } : {}),
           }
         : null,
-      ctx.signal,
+      input.include_committees,
+      input.include_committees
+        ? AbortSignal.any([ctx.signal, AbortSignal.timeout(50_000)])
+        : ctx.signal,
     );
     if (result.found && result.speeches && resolvedLimit?.notice) {
       result.speeches.notices.unshift(resolvedLimit.notice);

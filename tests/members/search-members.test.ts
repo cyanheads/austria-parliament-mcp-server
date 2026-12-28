@@ -9,6 +9,61 @@ import { contentText, filterEnvelope, robots, stubParliament } from '../source/f
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.each([
+  [',', 2],
+  ['-', 1],
+  ['–', 0],
+  ['ranz', 1],
+  ['Dr. Dr.', 0],
+  ['Edtstadler Maria', 0],
+  ['Walter Johann', 0],
+  ['Bauer, Johann', 1],
+  ['Bauer Maria', 0],
+  ['Alt, Maria', 1],
+  ['Dr. Rosenkranz', 1],
+  ['Edtstadler, Karoline', 1],
+  ['Meinl–Reisinger', 1],
+  ['Früher, Maria', 1],
+] as const)(
+  'matches one display, citation or former name at a time (%s)',
+  async (name_contains, count) => {
+    vi.resetModules();
+    const { searchMembers: isolated } = await import(
+      '@/mcp-server/tools/definitions/search-members.tool.js'
+    );
+    stubParliament((url) =>
+      url.pathname === '/robots.txt'
+        ? robots()
+        : Response.json(
+            filterEnvelope(
+              ['PERSON_NAME', 'ATTR_JSON'],
+              [
+                'Rosenkranz Walter, Dr. (bis 8.10.2000: Dr. Johann Bauer) (bis 1.1.1990: Maria Alt)',
+                'Edtstadler Karoline, Mag.',
+                'Meinl-Reisinger Beate',
+              ].map((name, i) => [
+                name,
+                {
+                  pad_intern: i + 1,
+                  fruehere_namen_nvg: i === 1 ? ['Früher Maria'] : [],
+                  mandate_detail: [
+                    {
+                      gremium_name: 'Nationalrat',
+                      gp_code: 'XXVIII',
+                      gp_text_full_short: 'XXVIII',
+                    },
+                  ],
+                },
+              ]),
+            ),
+          ),
+    );
+    const result = await runToolContract(isolated, { period: 'all', name_contains });
+    expect(result.structuredContent).toMatchObject({ count });
+    if (count) expect(contentText(result)).toContain('/person/');
+  },
+);
+
 it('matches former names and same-mandate affiliations before sorting, deduplication and delistings', async () => {
   const label = 'ab 24.10.2024: XXVIII. Gesetzgebungsperiode';
   const mandate = {
@@ -729,8 +784,12 @@ it('treats blank sitting_on and chamber as omitted while still rejecting invalid
   const { searchMembers: isolated } = await import(
     '@/mcp-server/tools/definitions/search-members.tool.js'
   );
-  expect(z.toJSONSchema(isolated.input, { io: 'input', unrepresentable: 'any' })).toMatchObject({
-    properties: { chamber: { default: 'NR' } },
+  const schema = z.toJSONSchema(isolated.input, { io: 'input', unrepresentable: 'any' });
+  expect(schema).not.toHaveProperty('properties.chamber.default');
+  expect(schema).toMatchObject({
+    properties: {
+      chamber: { description: expect.stringContaining('Defaults to the committee chamber or NR') },
+    },
   });
   const label = 'ab 24.10.2024: XXVIII. Gesetzgebungsperiode';
   const request = stubParliament((url, init) => {

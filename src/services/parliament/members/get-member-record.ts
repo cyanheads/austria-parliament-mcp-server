@@ -3,6 +3,7 @@ import { z } from '@cyanheads/mcp-ts-core';
 import { isoDate, textOf, upstreamContract } from '../common.js';
 import { ORIGIN } from '../parliament-origin.js';
 import { getSource } from '../source.js';
+import { committeeMemberships, committeeSource } from './committee-memberships.js';
 import { chamberSchema, memberCredit } from './member-schemas.js';
 import { memberSpeeches } from './member-speeches.js';
 
@@ -79,6 +80,7 @@ function projectBiography(
 export async function getMemberRecord(
   pad: string,
   speechPage: { page: number; limit: number; period?: string } | null,
+  includeCommittees: boolean,
   signal: AbortSignal,
 ) {
   const path = `/person/${pad}`;
@@ -126,9 +128,10 @@ export async function getMemberRecord(
   const biography = biografie?.kurzbiografie
     ? projectBiography(biografie.kurzbiografie)
     : undefined;
-  const speeches = speechPage
-    ? await memberSpeeches(source, policy, pad, speechPage, signal)
-    : undefined;
+  const [speeches, history] = await Promise.all([
+    speechPage ? memberSpeeches(source, policy, pad, speechPage, signal) : undefined,
+    includeCommittees ? committeeMemberships({ pad }, policy, signal) : undefined,
+  ]);
   return {
     found: true as const,
     pad,
@@ -138,6 +141,11 @@ export async function getMemberRecord(
     mandates,
     ...(biography ? { biography } : {}),
     ...(speeches ? { speeches, has_more: speeches.next_page !== null } : {}),
+    ...(history && {
+      committees: history.byPad.get(pad) ?? [],
+      committee_source: committeeSource,
+      committee_notices: [...history.notices],
+    }),
     source: memberCredit(url),
   };
 }

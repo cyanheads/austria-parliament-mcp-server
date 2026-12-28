@@ -101,6 +101,23 @@ export const mandateSchema = z
   })
   .describe('One parliamentary mandate');
 
+/** One role as published by the committee membership register. */
+export const committeeRole = z
+  .object({
+    name: z.string().describe('Committee name in the membership register'),
+    code: z
+      .string()
+      .describe(
+        'Committee path. Only codes listed by atparl_list_reference support roster search.',
+      ),
+    chamber: z.enum(['NR', 'BR']).describe('Committee chamber'),
+    period: z.string().describe('Nationalrat legislative period or BR for a Bundesrat committee'),
+    role: z.string().describe('Published committee function'),
+    from: z.iso.date().describe('First day of service'),
+    to: z.iso.date().nullable().describe('Last day of service, null for an open role'),
+  })
+  .describe('One committee role and tenure');
+
 /** Indexed person with the recorded mandate history. */
 export const memberSummarySchema = z
   .object({
@@ -109,6 +126,10 @@ export const memberSummarySchema = z
     former_names: z.array(z.string()).describe('Recorded former names'),
     active: z.boolean().nullable().describe('Whether the person is marked active'),
     url: z.string().describe('Official person record URL'),
+    committees: z
+      .array(committeeRole)
+      .optional()
+      .describe('Qualifying roles on the requested committee'),
     mandates: z
       .array(mandateSchema)
       .describe('Recorded mandates, including other periods and chambers'),

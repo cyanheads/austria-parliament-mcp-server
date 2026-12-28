@@ -2,14 +2,7 @@
 import { type ContextLogger, z } from '@cyanheads/mcp-ts-core';
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../blank-as-unset.js';
-import {
-  beyondEndNotice,
-  fold,
-  isoDate,
-  textOf,
-  upstreamContract,
-  viennaTimestamp,
-} from '../common.js';
+import { beyondEndNotice, isoDate, textOf, upstreamContract, viennaTimestamp } from '../common.js';
 import { resolvePageLimit } from '../page-limit.js';
 import { ORIGIN } from '../parliament-origin.js';
 import {
@@ -19,13 +12,16 @@ import {
   periodCode,
   periods,
 } from '../reference-data.js';
+import { searchMatcher } from '../search-text.js';
 import { type FilterRow, getSource } from '../source.js';
+import { committeeRoster, committeeSelector, committeeSource } from './committee-memberships.js';
 import {
   chamberSchema,
   type mandateSchema,
   memberCredit,
   memberPaginationInput,
   type memberSummarySchema,
+  padSchema,
 } from './member-schemas.js';
 
 const prefix = 'ATTR_JSON.mandate_detail.';
@@ -35,6 +31,7 @@ const chamberNames = {
   PN: 'Provisorische Nationalversammlung',
   KN: 'Konstituierende Nationalversammlung',
 };
+const chamberCodes = new Map(chamberSchema.options.map((code) => [chamberNames[code], code]));
 
 const affiliationKeys = [
   ['club', 'fraktion'],
@@ -45,14 +42,12 @@ const affiliationKeys = [
 
 /** Supported member roster filters. */
 export const memberFilters = {
-  chamber: z
-    .preprocess(
-      (value: z.input<typeof chamberSchema> | '' | undefined) => (value === '' ? undefined : value),
-      chamberSchema.default('NR'),
-    )
-    .describe(
-      'NR Nationalrat, BR Bundesrat, PN Provisorische Nationalversammlung, or KN Konstituierende Nationalversammlung.',
-    ),
+  chamber: blankAsUnset(chamberSchema).describe(
+    'NR Nationalrat, BR Bundesrat, PN Provisorische Nationalversammlung, or KN Konstituierende Nationalversammlung. Defaults to the committee chamber or NR.',
+  ),
+  committee: blankAsUnset(z.string().trim()).describe(
+    'Committee code from atparl_list_reference topic committees. Use sitting_on for a dated roster. Otherwise returns current roles or overlapping tenures for a dissolved committee or ended period. Omit period and chamber to infer them. Incompatible with period all.',
+  ),
   period: blankAsUnset(
     z.union([
       z
@@ -88,7 +83,7 @@ export const memberFilters = {
     .optional()
     .describe('Only members identified by Parliament as presidents'),
   name_contains: blankAsUnset(z.string().trim().min(1)).describe(
-    'Substring of current or former name, ignoring case and accents.',
+    'Current or former name substring, or whole name parts separated by commas or spaces in any order. Ignores case, accents, spacing differences and typographic dash and quote variants. Punctuation alone matches literally.',
   ),
 };
 
@@ -111,7 +106,7 @@ const rawMandate = z.object({
 });
 
 const rawMember = z.object({
-  pad_intern: z.union([z.number().int().positive(), z.string().regex(/^[1-9][0-9]*$/)]),
+  pad_intern: z.union([z.number().int().positive(), padSchema]),
   zit: nullableString,
   fruehere_namen_nvg: z.union([z.string(), z.array(z.string())]).nullish(),
   aktiv: z.boolean().nullish(),
@@ -132,7 +127,11 @@ function containsDate(date: string, start: string | null, end: string | null): b
   return start !== null && start <= date && (end === null || date <= end);
 }
 
-function scopeFor({ chamber, period, sitting_on }: SearchInput): Scope {
+function scopeFor(
+  chamber: Mandate['chamber'],
+  period: SearchInput['period'],
+  sitting_on: SearchInput['sitting_on'],
+): Scope {
   if (sitting_on !== undefined && period === undefined) {
     const covering = periods.filter(
       (entry) =>
@@ -200,17 +199,13 @@ function parseMember(row: FilterRow) {
     active: raw.aktiv ?? null,
     url: new URL(`/person/${pad}`, ORIGIN).href,
     mandates: raw.mandate_detail.map((mandate): Mandate => {
-      const chamber = Object.entries(chamberNames).find(
-        ([, label]) => label === mandate.gremium_name,
-      )?.[0];
-      const parsedChamber = chamberSchema.safeParse(chamber);
-      if (!parsedChamber.success)
-        upstreamContract('Parliament returned a mandate with an unknown chamber.');
+      const chamber = chamberCodes.get(mandate.gremium_name);
+      if (!chamber) upstreamContract('Parliament returned a mandate with an unknown chamber.');
       const from = isoDate(mandate.mandat_von);
       const to = isoDate(mandate.mandat_bis);
       return {
-        chamber: parsedChamber.data,
-        period: parsedChamber.data === 'BR' ? mandate.gp_text_full_short : mandate.gp_code,
+        chamber,
+        period: chamber === 'BR' ? mandate.gp_text_full_short : mandate.gp_code,
         from,
         to,
         constituency: mandate.wahlkreis ?? null,
@@ -220,7 +215,7 @@ function parseMember(row: FilterRow) {
       };
     }),
   };
-  return { member, sortName: name, searchNames: [name, raw.zit ?? '', ...member.former_names] };
+  return { member, searchNames: [name, raw.zit ?? '', ...member.former_names] };
 }
 
 const germanNames = new Intl.Collator('de-AT');
@@ -231,24 +226,31 @@ export async function searchMemberRecords(
   signal: AbortSignal,
   log?: ContextLogger,
 ) {
-  const { chamber, gender, presidents_only, name_contains, page, sitting_on } = input;
+  const { gender, presidents_only, name_contains, page, sitting_on } = input;
+  const committee = input.committee !== undefined ? committeeSelector(input.committee) : undefined;
+  const chamber = input.chamber ?? committee?.chamber ?? 'NR';
   const allPeriods = typeof input.period === 'string' && input.period.toLowerCase() === 'all';
-  const needle = name_contains !== undefined ? fold(name_contains) : undefined;
-  const hasSearchableName = needle !== undefined && needle.trim() !== '';
+  if (committee && (allPeriods || committee.chamber !== chamber))
+    throw invalid('Use the committee chamber and a compatible period, or omit both.');
+  const matchesName =
+    name_contains !== undefined ? searchMatcher(name_contains, 'name') : undefined;
   if (allPeriods) {
     if (sitting_on !== undefined)
       throw invalid('Supply a concrete period or omit period when using sitting_on.');
     if (chamber !== 'NR' && chamber !== 'BR')
       throw invalid('An all-period name search is only available for NR and BR.');
-    if (!hasSearchableName)
-      throw invalid('Supply a nonblank name_contains for an all-period search.');
+    if (!matchesName) throw invalid('Supply a nonblank name_contains for an all-period search.');
     if (affiliationKeys.some(([field]) => input[field] !== undefined))
       throw invalid('Supply a concrete period when filtering by affiliation.');
   }
-  if (name_contains !== undefined && !hasSearchableName)
+  if (name_contains !== undefined && !matchesName)
     throw invalid('name_contains must contain at least one searchable character.');
-  const scope = allPeriods ? null : scopeFor(input);
+  const requestedPeriod =
+    input.period ?? (committee?.chamber === 'NR' ? committee.period : undefined);
+  const scope = allPeriods ? null : scopeFor(chamber, requestedPeriod, sitting_on);
   const period = scope ? scopeCode(scope.concurrent ?? scope.era) : 'all';
+  if (committee?.chamber === 'NR' && period !== committee.period)
+    throw invalid('The requested period differs from the committee period.');
   if (
     sitting_on !== undefined &&
     scope &&
@@ -289,27 +291,57 @@ export async function searchMemberRecords(
   const limit = resolvedLimit.limit;
   const source = getSource();
   const policy = await source.delistings(signal);
+  const roster =
+    committee && scope
+      ? await committeeRoster(committee, scope.concurrent ?? scope.era, sitting_on, policy, signal)
+      : undefined;
   const { rows, lastSync } = await source.filter(409, dimensions, { showAll: true }, signal);
   const mandatePeriod = chamber === 'BR' ? scope?.era.member_label : scope?.era.code;
   const concurrent = scope?.concurrent;
-  const matching = rows.map(parseMember).filter(({ member, searchNames }) => {
-    if (needle && !searchNames.some((name) => fold(name).includes(needle))) return false;
-    return member.mandates.some(
-      (mandate) =>
-        mandate.chamber === chamber &&
-        (allPeriods || mandate.period === mandatePeriod) &&
-        affiliations.every(({ field, value }) => mandate[field] === value) &&
-        (sitting_on === undefined || containsDate(sitting_on, mandate.from, mandate.to)) &&
-        (!concurrent ||
-          (mandate.from !== null &&
-            (mandate.to === null || mandate.to >= concurrent.start_date) &&
-            (!concurrent.end_date || mandate.from <= concurrent.end_date))),
+  const members = rows.map(parseMember);
+  if (roster && !affiliations.length && !gender && !presidents_only) {
+    const indexed = new Set(members.map(({ member }) => member.pad));
+    if ([...roster.byPad.keys()].some((pad) => !indexed.has(pad)))
+      roster.notices.add(
+        'Some committee roles could not be joined to the member register. The roster may be incomplete.',
+      );
+  }
+  const qualifies = (mandate: Mandate) =>
+    mandate.chamber === chamber &&
+    (allPeriods || mandate.period === mandatePeriod) &&
+    affiliations.every(({ field, value }) => mandate[field] === value) &&
+    (sitting_on === undefined || containsDate(sitting_on, mandate.from, mandate.to)) &&
+    (!concurrent ||
+      (mandate.from !== null &&
+        (mandate.to === null || mandate.to >= concurrent.start_date) &&
+        (!concurrent.end_date || mandate.from <= concurrent.end_date)));
+  const matching = members.filter(({ member, searchNames }) => {
+    if (matchesName && !searchNames.some(matchesName)) return false;
+    if (!roster) return member.mandates.some(qualifies);
+    const memberships = roster.byPad.get(member.pad);
+    if (!memberships) return false;
+    const mandates = member.mandates.filter(qualifies);
+    const roles = memberships.filter((role) =>
+      mandates.some(
+        (mandate) =>
+          mandate.from !== null &&
+          (!roster.current || mandate.to === null) &&
+          (!role.to || mandate.from <= role.to) &&
+          (!mandate.to || mandate.to >= role.from),
+      ),
     );
+    if (!affiliations.length && roles.length !== memberships.length)
+      roster.notices.add(
+        'Some committee roles lack a matching mandate for the requested dates. The roster may be incomplete.',
+      );
+    if (!roles.length) return false;
+    member.committees = roles;
+    return true;
   });
   const selected = new Map<string, Member>();
   matching.sort(
     (a, b) =>
-      germanNames.compare(a.sortName, b.sortName) ||
+      germanNames.compare(a.member.name, b.member.name) ||
       a.member.pad.length - b.member.pad.length ||
       a.member.pad.localeCompare(b.member.pad),
   );
@@ -323,13 +355,14 @@ export async function searchMemberRecords(
   const items = candidates.filter((member) => !policy.blocked(member.url));
   const withheld = candidates.length - items.length;
   const club = affiliations.find(({ field }) => field === 'club')?.value;
-  const notices: string[] = [];
+  const notices: string[] = roster ? [...roster.notices] : [];
   if (resolvedLimit.notice) notices.push(resolvedLimit.notice);
   if (!count) {
     const where = allPeriods ? 'across all periods' : `in ${period}`;
     notices.push(`No members matched ${chamber} ${where} with the requested filters.`);
   }
   if (count && !candidates.length) notices.push(beyondEndNotice);
+  const sync = roster ? [lastSync, roster.lastSync, roster.indexSync].sort()[0] : lastSync;
   return {
     items,
     count,
@@ -339,9 +372,11 @@ export async function searchMemberRecords(
     next_page: offset + limit < count ? page + 1 : null,
     withheld,
     ...(withheld ? { withheld_reason: 'delisted' as const } : {}),
-    data_as_of: lastSync ? viennaTimestamp(lastSync) : null,
+    data_as_of: sync ? viennaTimestamp(sync) : null,
+    ...(roster && { committee_source: committeeSource }),
     filters: {
       chamber,
+      ...(committee && { committee: committee.code }),
       ...(sitting_on !== undefined && { sitting_on }),
       ...(club && { club }),
       ...(input.electoral_party !== undefined && { electoral_party: input.electoral_party }),

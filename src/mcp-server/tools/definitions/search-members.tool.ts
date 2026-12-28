@@ -3,6 +3,7 @@ import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { formatRecord } from '../../../services/parliament/common.js';
 import {
+  chamberSchema,
   memberPaginationInput,
   memberSourceSchema,
   memberSummarySchema,
@@ -16,7 +17,7 @@ import {
 /** Find Austrian Nationalrat, Bundesrat and historical assembly members. */
 export const searchMembers = tool('atparl_search_members', {
   description:
-    'Find Austrian parliamentary members by current or former name, period, chamber and mandate affiliation. Use sitting_on for a dated roster or period all with a name for the full Nationalrat or Bundesrat register. Pass a returned PAD to atparl_get_member for biography, public functions or plenary speech links.',
+    'Find Austrian parliamentary members by name, mandate or committee. Use sitting_on for a dated roster or period all with a name for the full Nationalrat or Bundesrat register. Pass a returned PAD to atparl_get_member for biography, committee history or plenary speech links.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({ ...memberFilters, ...memberPaginationInput }),
   output: z.object({
@@ -26,10 +27,14 @@ export const searchMembers = tool('atparl_search_members', {
     filters: z
       .object({
         ...memberFilters,
+        chamber: chamberSchema,
         period: z.string().describe('Effective period code, Bundesrat era code, or all'),
       })
       .describe('Effective roster filters'),
     source: memberSourceSchema.describe('Member index source and licence'),
+    committee_source: memberSourceSchema
+      .optional()
+      .describe('Committee membership register and licence for committee searches'),
   }),
   errors: [
     {
@@ -42,11 +47,16 @@ export const searchMembers = tool('atparl_search_members', {
     {
       reason: 'upstream_contract',
       code: JsonRpcErrorCode.SerializationError,
-      when: 'The member index returned an incompatible response.',
+      when: 'The member or committee index returned an incompatible response.',
       recovery: 'Retry once and retain the request ID if the error persists.',
       thrownBy: 'service',
     },
   ],
-  handler: (input, ctx) => searchMemberRecords(input, ctx.signal, ctx.log),
+  handler: (input, ctx) =>
+    searchMemberRecords(
+      input,
+      input.committee ? AbortSignal.any([ctx.signal, AbortSignal.timeout(50_000)]) : ctx.signal,
+      ctx.log,
+    ),
   format: formatRecord,
 });
