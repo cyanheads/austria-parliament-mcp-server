@@ -70,6 +70,7 @@ const progressSchema = z.object({
     .array(
       z.object({
         texta: z.string(),
+        time: z.string().nullish(),
         video: z.string().nullish(),
         protocol: z
           .object({
@@ -179,14 +180,34 @@ function sameTokens(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every((token, index) => token === b[index]);
 }
 
+/** Office-first labels put the name after the portfolio's final clause, before degrees. */
+function personalName(label: string): string {
+  if (
+    !/^(?:(?:Bundesminister|Staatssekretär)(?:in)?|Landeshauptmann|Landeshauptfrau)(?:\s|$)/iu.test(
+      label,
+    )
+  ) {
+    const comma = label.indexOf(',');
+    return comma < 0 ? label : label.slice(0, comma);
+  }
+  const clauses = label.split(',');
+  for (let i = clauses.length - 1; i >= 0; i--) {
+    const words = clauses[i]?.trim().split(/\s+/u);
+    if (!words || words.length < 2 || (i === 0 && words.length < 3)) continue;
+    const first = words.at(-2);
+    const last = words.at(-1);
+    if (first && last && /^\p{Lu}\p{Ll}/u.test(first) && /^\p{Lu}\p{Ll}/u.test(last)) {
+      return `${first} ${last}`;
+    }
+  }
+  return '';
+}
+
 /** Parse normalized surname and given-name tokens from a Parliament speaker display label. */
 export function parseSpeakerName(displayName: string): ParsedSpeakerName {
-  const plain = stripHtmlTags(displayName);
+  const plain = stripHtmlTags(displayName).trim();
   const withoutTrailingParens = stripTrailingParentheticals(plain);
-  const commaIndex = withoutTrailingParens.indexOf(',');
-  const beforeComma =
-    commaIndex < 0 ? withoutTrailingParens : withoutTrailingParens.slice(0, commaIndex);
-  const stripped = stripTrailingParentheticals(beforeComma);
+  const stripped = stripTrailingParentheticals(personalName(withoutTrailingParens));
   const tokens = fold(stripped).trim().split(/\s+/u).filter(Boolean);
   const surname = tokens.at(-1) ?? '';
   const given = tokens
@@ -242,25 +263,45 @@ function videoKey(value: string | null | undefined, videoPath: RegExp) {
   const url = value && absoluteUrl(value);
   if (!url) return null;
   const parsed = new URL(url);
-  if (parsed.origin !== ORIGIN || !videoPath.test(parsed.pathname)) return null;
+  const match = videoPath.exec(parsed.pathname);
+  if (parsed.origin !== ORIGIN || !match) return null;
   const id = parsed.searchParams.get('DEBATTE');
   const part = parsed.searchParams.get('DEBATTE_TEIL') ?? '1';
   return id && /^\d+$/u.test(id) && /^[1-9]\d*$/u.test(part)
-    ? { id: Number(id), part: Number(part) }
+    ? { id: Number(id), part: Number(part), day: match[1] ? Number(match[1]) : null }
     : null;
 }
 
 type Debate = z.infer<typeof debateSchema>;
 type Progress = z.infer<typeof progressSchema>;
+type Turn = NonNullable<Progress['speeches']>[number];
+type Speaker = z.infer<typeof tupleSchema>;
+
+function startSeconds(value: string | null | undefined): number | null {
+  if (!value || !/^(?:[01]\d|2[0-3]):[0-5]\d(?::[0-5]\d)?$/u.test(value)) return null;
+  return durationSeconds(value.length === 5 ? `${value}:00` : value);
+}
+
+// Parliament rounds the two clocks independently. A speech can straddle midnight.
+function distanceSeconds(a: number, b: number) {
+  const difference = Math.abs(a - b);
+  return Math.min(difference, 86_400 - difference);
+}
+
+const maxStartDifferenceSeconds = 150;
 
 const presidingOfficerPattern =
   /,\s*(?:(?:(?:Zweite|Dritte)r?\s+)?Präsident(?:in)?\s+des\s+Nationalrates|(?:Vize)?Präsident(?:in)?\s+des\s+Bundesrates)$/iu;
 
 const interruptionTurnPattern =
-  /^(?:Präsidium|Ordnungsruf|Ruf zur Sache|Sitzungsunterbrechung|Wortmeldung zur Geschäftsbehandlung)$/iu;
+  /^(?:Präsidium|Ordnungsrufe?|Ruf zur Sache|Sitzungsunterbrechung|Wortmeldung(?:en)? zur Geschäfts(?:behandlung|ordnung))$/iu;
 
 const proceduralTurnPattern =
-  /^(?:Abstimmung|Zuweisung|Fortsetzung der Abstimmung, Ergebnis der namentlichen Abstimmung)$/iu;
+  /^(?:Abstimmung(?: über einen Antrag zur Geschäftsbehandlung)?|Zuweisung|Fortsetzung der Abstimmung(?:, Ergebnis der namentlichen Abstimmung)?|Fortsetzung der Debatte)$/iu;
+
+function interruption(name: string) {
+  return interruptionTurnPattern.test(name) || presidingOfficerPattern.test(name);
+}
 
 function hasConsecutiveSpeaker(
   speakers: readonly ParsedSpeakerName[],
@@ -281,24 +322,34 @@ function hasConsecutiveSpeaker(
   return false;
 }
 
-function speakingTurns(entries: Progress[], speakers: z.infer<typeof tupleSchema>[]) {
-  const parsedSpeakers = speakers.map((speaker) => parseSpeakerName(speaker[2]));
-  const turns: NonNullable<Progress['speeches']> = [];
+interface TimedSpeaker {
+  name: ParsedSpeakerName;
+  start: number | null;
+}
+
+function speakingTurns(entries: Progress[], speakers: Speaker[]) {
+  const people = speakers.map((speaker) => ({
+    name: parseSpeakerName(speaker[2]),
+    start: startSeconds(speaker[6]),
+  }));
+  const parsedSpeakers = people.map(({ name }) => name);
+  const sources: (TimedSpeaker & { turn: Turn })[] = [];
   let lastParsed: ParsedSpeakerName | null = null;
   let lastWasRapporteur = false;
   let interrupted = false;
   for (const entry of entries) {
     for (const turn of entry.speeches ?? []) {
       const name = turn.texta.trim();
-      if (interruptionTurnPattern.test(name) || presidingOfficerPattern.test(name)) {
-        if (turns.length > 0) interrupted = true;
+      if (interruption(name)) {
+        if (sources.length > 0) interrupted = true;
         continue;
       }
-      if (proceduralTurnPattern.test(name)) {
+      if (proceduralTurnPattern.test(name) || /^(?:TOP \d+|Aktuelle Stunde)(?:\s|$)/iu.test(name)) {
         interrupted = false;
         continue;
       }
       const parsed = parseSpeakerName(name);
+      const start = startSeconds(turn.time);
       if (
         lastParsed &&
         /\(fortsetzend\)$/iu.test(name) &&
@@ -310,8 +361,16 @@ function speakingTurns(entries: Progress[], speakers: z.infer<typeof tupleSchema
       const isRapporteur = /^Berichterstatter(?:in)?\s/iu.test(name);
       const isProcedurePoint = /\(zur Geschäftsbehandlung\)$/iu.test(name);
       if (isRapporteur || isProcedurePoint) {
-        if (!parsedSpeakers.some((speaker) => matchesParsedSpeaker(speaker, parsed))) {
-          if (isProcedurePoint && turns.length > 0) interrupted = true;
+        const listed = people.some((speaker) => {
+          if (!sameSpeakerIdentity(speaker.name, parsed)) return false;
+          return (
+            speaker.start === null ||
+            start === null ||
+            distanceSeconds(start, speaker.start) <= maxStartDifferenceSeconds
+          );
+        });
+        if (!listed) {
+          if (isProcedurePoint && sources.length > 0) interrupted = true;
           continue;
         }
       } else if (
@@ -328,17 +387,27 @@ function speakingTurns(entries: Progress[], speakers: z.infer<typeof tupleSchema
       interrupted = false;
       lastParsed = parsed;
       lastWasRapporteur = isRapporteur;
-      turns.push(turn);
+      sources.push({ name: parsed, start, turn });
     }
   }
-  return turns;
+  return { people, sources };
+}
+
+function corroboratedSequence(entry: Progress, debate: Debate) {
+  const { people, sources } = speakingTurns([entry], debate.speeches ?? []);
+  return (
+    people.length === sources.length &&
+    people.every(({ name }, index) => {
+      const source = sources[index];
+      return source && sameSpeakerIdentity(name, source.name);
+    })
+  );
 }
 
 function assignProgress(debates: Debate[], progress: Progress[], videoPath: RegExp) {
   const assigned = new Map<string, Progress[]>();
   const assignedLastPart = new Map<string, number>();
   const unassigned = new Set<string>();
-  const debateIds = new Set(debates.map(({ id, part }) => debateKey(id, part)));
   for (const entry of progress) {
     if (!entry.speeches?.length) continue;
     const explicit = videoKey(entry.video, videoPath);
@@ -346,9 +415,10 @@ function assignProgress(debates: Debate[], progress: Progress[], videoPath: RegE
       entry.text.trim(),
     )?.[1];
     const siblingKeys = new Map(
-      entry.speeches.flatMap(({ video }) => {
+      entry.speeches.flatMap(({ video, texta }) => {
+        if (interruption(texta.trim())) return [];
         const key = videoKey(video, videoPath);
-        return key ? [[debateKey(key.id, key.part), key] as const] : [];
+        return key ? [[`${key.id}:${key.day}:${key.part}`, key] as const] : [];
       }),
     );
     const childKey = siblingKeys.size === 1 ? siblingKeys.values().next().value : undefined;
@@ -357,13 +427,12 @@ function assignProgress(debates: Debate[], progress: Progress[], videoPath: RegE
     const candidates = debates.filter((debate) =>
       key ? debate.id === key.id : continuation && debate.top === continuation,
     );
-    const exact =
-      key && debateIds.has(debateKey(key.id, key.part))
-        ? candidates.find(({ part }) => part === key.part)
-        : undefined;
+    // A day in the path selects the agenda part. DEBATTE_TEIL still orders its continuations.
+    const agendaPart = key?.day ?? key?.part;
+    const exact = candidates.find(({ part }) => part === agendaPart);
     // The record sometimes aggregates all protocol parts into its only agenda entry for that TOP.
     const sole = candidates.length === 1 ? candidates[0] : undefined;
-    const soleContinuation = Boolean(key && sole && key.part > sole.part);
+    const soleContinuation = Boolean(key && !key.day && sole && key.part > sole.part);
     const unmatched =
       !key && continuation
         ? candidates.filter(({ id, part }) => !assigned.has(debateKey(id, part)))
@@ -371,13 +440,11 @@ function assignProgress(debates: Debate[], progress: Progress[], videoPath: RegE
     const ordered = unmatched[0];
     const previous =
       ordered && candidates.find(({ id, part }) => id === ordered.id && part === ordered.part - 1);
-    const speakers = ordered?.speeches ?? [];
-    const turns = ordered ? speakingTurns([entry], speakers) : [];
     const matchesOrdered =
       previous &&
       assigned.has(debateKey(previous.id, previous.part)) &&
-      turns.length === speakers.length &&
-      speakers.every((speaker, index) => matchesSpeaker(speaker[2], turns[index]?.texta ?? ''));
+      ordered &&
+      corroboratedSequence(entry, ordered);
     const debate =
       exact ??
       (soleContinuation
@@ -391,13 +458,15 @@ function assignProgress(debates: Debate[], progress: Progress[], videoPath: RegE
       explicit &&
       childKey &&
       (explicit.id !== childKey.id ||
+        explicit.day !== childKey.day ||
         (sole ? childKey.part < explicit.part : explicit.part !== childKey.part));
-    if (
-      !debate ||
-      (top && debate.top && top !== debate.top) ||
-      siblingKeys.size > 1 ||
-      keyMismatch
-    ) {
+    // Multi-day budget groups can keep the first day's TOP label despite a new agenda range.
+    const conflictingTop =
+      top &&
+      debate?.top &&
+      top !== debate.top &&
+      !(explicit?.day && childKey && exact && corroboratedSequence(entry, exact));
+    if (!debate || (key?.day && !exact) || conflictingTop || siblingKeys.size > 1 || keyMismatch) {
       for (const candidate of candidates) unassigned.add(debateKey(candidate.id, candidate.part));
       continue;
     }
@@ -406,7 +475,7 @@ function assignProgress(debates: Debate[], progress: Progress[], videoPath: RegE
     const lastPart = assignedLastPart.get(id);
     if (
       !soleContinuation &&
-      key?.part !== debate.part &&
+      agendaPart !== debate.part &&
       existing.length === 0 &&
       !matchesOrdered
     ) {
@@ -429,6 +498,64 @@ function assignProgress(debates: Debate[], progress: Progress[], videoPath: RegE
     if (key) assignedLastPart.set(id, key.part);
   }
   return { assigned, unassigned };
+}
+
+function nearest(person: TimedSpeaker, candidates: TimedSpeaker[], from = 0) {
+  if (person.start === null) return -1;
+  let best = -1;
+  let distance = maxStartDifferenceSeconds + 1;
+  for (let i = from; i < candidates.length; i++) {
+    const candidate = candidates[i];
+    if (!candidate || candidate.start === null) continue;
+    const delta = distanceSeconds(person.start, candidate.start);
+    if (delta > distance || !sameSpeakerIdentity(person.name, candidate.name)) continue;
+    best = delta === distance ? -1 : i;
+    distance = delta;
+  }
+  return best;
+}
+
+/** Keep verified order when clocks are absent. After a gap require mutual nearest matches. */
+function alignTurns({ people, sources }: ReturnType<typeof speakingTurns>, brTop: boolean) {
+  function ordered(offset: number) {
+    return people.every(({ name }, index) => {
+      const source = sources[index + offset];
+      return source && matchesParsedSpeaker(name, source.name);
+    });
+  }
+  // Some older Bundesrat TOPs start with an unlabeled committee report.
+  if (
+    brTop &&
+    sources.length === people.length + 1 &&
+    (!people.length || !ordered(0)) &&
+    ordered(1)
+  ) {
+    sources.shift();
+  }
+
+  let cursor = 0;
+  let inSequence = true;
+  const matches = people.map((person, index) => {
+    const { name, start } = person;
+    const next = sources[cursor];
+    if (inSequence && next && matchesParsedSpeaker(name, next.name)) {
+      if (
+        start === null ||
+        next.start === null ||
+        (people.length === sources.length && sameSpeakerIdentity(name, next.name))
+      ) {
+        cursor++;
+        return next.turn;
+      }
+    }
+    inSequence = false;
+    const best = nearest(person, sources, cursor);
+    const source = sources[best];
+    if (!source || nearest(source, people) !== index) return null;
+    cursor = best + 1;
+    return source.turn;
+  });
+  return { matches, mismatch: matches.includes(null) || sources.length !== people.length };
 }
 
 /** Decode each history block and correlate only corroborated speech links. */
@@ -455,7 +582,7 @@ export function projectSitting(
     `^/dokument/${identity.id}/[A-Za-z0-9_.-]+(?:/RN/[0-9.]+)?$`,
     'u',
   );
-  const videoPath = new RegExp(`^/aktuelles/mediathek/${identity.id}/?$`, 'u');
+  const videoPath = new RegExp(`^/aktuelles/mediathek/${identity.id}(?:/([1-9][0-9]*))?/?$`, 'u');
   const seen = new Set<string>();
   let withheld = 0;
   function checkUrl(value: string | null | undefined, pathname: RegExp, countIfBlocked: boolean) {
@@ -544,35 +671,20 @@ export function projectSitting(
       return debate.speeches == null ? entry : { ...entry, speaker_count: debate.speeches.length };
     }
     const speakers = debate.speeches ?? [];
-    const rawSources = speakingTurns(alignmentByDebate.assigned.get(id) ?? [], speakers);
-    const parsedSpeakers = speakers.map((speaker) => parseSpeakerName(speaker[2]));
-    const mismatchAt = (turns: typeof rawSources) =>
-      parsedSpeakers.findIndex((speaker, speakerIndex) => {
-        const source = turns[speakerIndex];
-        return !source || !matchesParsedSpeaker(speaker, parseSpeakerName(source.texta));
-      });
     const unassigned = alignmentByDebate.unassigned.has(id);
-    const initialMismatch = mismatchAt(rawSources);
-    const shifted = rawSources.slice(1);
-    const stripOpeningRapporteur =
-      !unassigned &&
-      identity.chamber === 'BR' &&
-      entry.top !== null &&
-      rawSources.length === speakers.length + 1 &&
-      (speakers.length === 0 || (initialMismatch >= 0 && mismatchAt(shifted) < 0));
-    const sources = stripOpeningRapporteur ? shifted : rawSources;
-    const firstMismatch = stripOpeningRapporteur ? -1 : initialMismatch;
-    const hasMismatch = unassigned || sources.length !== speakers.length || firstMismatch >= 0;
-    if (progress.length && hasMismatch && inScope)
+    const alignment = unassigned
+      ? null
+      : alignTurns(
+          speakingTurns(alignmentByDebate.assigned.get(id) ?? [], speakers),
+          identity.chamber === 'BR' && entry.top !== null,
+        );
+    if (progress.length && (!alignment || alignment.mismatch) && inScope)
       notices.push(`Some speech links could not be matched in agenda item ${id}.`);
     return {
       ...entry,
       speakers: speakers.map((speaker, speakerIndex) => {
         const [order, , name, rawPad, , kind, start, duration, limit] = speaker;
-        const source =
-          !unassigned && (firstMismatch < 0 || speakerIndex < firstMismatch)
-            ? sources[speakerIndex]
-            : undefined;
+        const source = alignment?.matches[speakerIndex];
         const html = source?.protocol?.data.links
           .flatMap(({ documents: links }) => links)
           .find(({ type }) => type === 'HTML');

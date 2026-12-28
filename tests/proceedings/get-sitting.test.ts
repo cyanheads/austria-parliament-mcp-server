@@ -50,6 +50,368 @@ function turn(texta: string, rn: string, key?: string) {
   };
 }
 
+function listed(order: number, name: string, start: string | null) {
+  return [order, null, name, null, null, 'wm', start, null, null];
+}
+
+function timed(name: string, rn: string, time: string, key = '?DEBATTE=1') {
+  return { ...turn(name, rn, `${key}&TS=${rn}`), time };
+}
+
+async function readDebate(
+  speakers: ReturnType<typeof listed>[],
+  speeches: ReturnType<typeof timed>[],
+) {
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : Response.json({
+          content: [
+            record(modern),
+            { past_debates: [debate(1, 1, 'TOP 1', speakers)] },
+            { progress: [{ text: 'TOP 1', video: `${video}?DEBATTE=1`, speeches }] },
+          ],
+        }),
+  );
+  return runToolContract(getSitting, { url: `/gegenstand/${modern}`, agenda_item: '1:1' });
+}
+
+it('retains consecutive timed turns and the opening turn after a resumption', async () => {
+  const result = await readDebate(
+    [listed(1, 'Eva Böhm', '09:00'), listed(2, 'Eva Böhm', '09:02')],
+    [
+      timed('Eva Böhm', '10', '09:00:40'),
+      timed('Präsidium', '11', '09:01:03'),
+      timed('Eva Böhm (fortsetzend)', '12', '09:01:20'),
+      timed('Eva Böhm', '13', '09:02:18'),
+    ],
+  );
+  expect(result.structuredContent).toMatchObject({
+    notices: [],
+    agenda: [
+      {
+        speakers: [
+          { protocol_url: `${origin + document}/RN/10` },
+          { protocol_url: `${origin + document}/RN/13` },
+        ],
+      },
+    ],
+  });
+  expect(contentText(result)).not.toContain('/RN/12');
+});
+
+it('distinguishes commas inside leading offices from degrees and suffixes', async () => {
+  const result = await readDebate(
+    [
+      listed(1, 'BM Leonore Gewessler, BA (G)', '15:02'),
+      listed(2, 'BM Johannes Rauch (G)', '15:15'),
+      listed(3, 'StS Mag. Andrea Mayer (G)', '15:23'),
+    ],
+    [
+      timed(
+        'Bundesministerin für Klimaschutz, Umwelt, Energie, Mobilität, Innovation und Technologie Leonore Gewessler, BA',
+        '10',
+        '15:02:31',
+      ),
+      timed(
+        'Bundesminister für Soziales, Gesundheit, Pflege und Konsumentenschutz Johannes Rauch',
+        '11',
+        '15:15:08',
+      ),
+      timed(
+        'Staatssekretärin im Bundesministerium für Kunst, Kultur, öffentlichen Dienst und Sport Mag. Andrea Mayer',
+        '12',
+        '15:23:11',
+      ),
+    ],
+  );
+  expect(result.structuredContent).toMatchObject({
+    notices: [],
+    agenda: [
+      {
+        speakers: [
+          { protocol_url: `${origin + document}/RN/10` },
+          { protocol_url: `${origin + document}/RN/11` },
+          { protocol_url: `${origin + document}/RN/12` },
+        ],
+      },
+    ],
+  });
+  expect(contentText(result)).toContain('/RN/12');
+  expect(parseSpeakerName('Bundesminister')).toEqual({ surname: '', given: [] });
+});
+
+it('aligns listed points of order and floor speeches past procedural headings', async () => {
+  const result = await readDebate(
+    [
+      listed(1, 'Dr. Nikolaus Scherak, MA (N)', '11:31'),
+      listed(2, 'Mag. Dr. Martin Graf (F)', '16:23'),
+      listed(3, 'Tanja Graf (V)', '17:02'),
+    ],
+    [
+      timed('Wortmeldungen zur Geschäftsbehandlung', '10', '11:10:00'),
+      timed('Nikolaus Scherak (NEOS) (zur Geschäftsbehandlung)', '11', '11:12:36'),
+      timed('Nikolaus Scherak (NEOS) (zur Geschäftsbehandlung)', '12', '11:14:04'),
+      timed('Nikolaus Scherak (NEOS)', '13', '11:31:42'),
+      timed('Martin Graf (FPÖ) (zur Geschäftsbehandlung)', '14', '15:38:04'),
+      timed('Ordnungsrufe', '15', '16:00:00'),
+      timed('Wortmeldungen zur Geschäftsordnung', '16', '16:18:00'),
+      timed('Martin Graf (FPÖ) (zur Geschäftsbehandlung)', '17', '16:22:32'),
+      timed('Abstimmung über einen Antrag zur Geschäftsbehandlung', '18', '16:23:00'),
+      timed('Fortsetzung der Abstimmung', '19', '16:45:00'),
+      timed('Fortsetzung der Debatte', '20', '17:01:10'),
+      timed('Tanja Graf (ÖVP)', '21', '17:02:09'),
+    ],
+  );
+  expect(result.structuredContent).toMatchObject({
+    notices: [],
+    agenda: [
+      {
+        speakers: [
+          { protocol_url: `${origin + document}/RN/13` },
+          { protocol_url: `${origin + document}/RN/17` },
+          { protocol_url: `${origin + document}/RN/21` },
+        ],
+      },
+    ],
+  });
+  expect(contentText(result)).toContain('/RN/17');
+  expect(contentText(result)).not.toMatch(/RN\/(?:11|12|14)/);
+});
+
+it('recovers after a missing or unnamed turn without reusing a speaker or guessing ties', async () => {
+  const result = await readDebate(
+    [
+      listed(1, 'Christine Schwarz-Fuchs', '09:03'),
+      listed(2, 'BM Dr. Martin Polaschek', '09:44'),
+      listed(3, 'Philipp Kohl', '09:53'),
+      listed(4, 'Karin Doppelbauer', null),
+      listed(5, 'Manuel Litzke', '11:19'),
+      listed(6, 'Michael Hammer', '11:21'),
+      listed(7, 'Eva Böhm', '11:23'),
+      listed(8, 'Manuel Litzke', '11:25'),
+    ],
+    [
+      timed('Aktuelle Stunde zur Gewaltprävention an Schulen', '10', '09:02:09'),
+      timed('Bundesrätin Mag. Christine Schwarz-Fuchs (ÖVP, Vorarlberg)', '11', '09:03:27'),
+      timed('Bundesminister', '12', '09:44:38'),
+      timed('Philipp Kohl', '13', '09:53:17'),
+      timed('Manuel Litzke', '14', '11:19:24'),
+      timed('Lukas Hammer', '15', '11:21:15'),
+      timed('Eva Böhm', '16', '11:22:50'),
+      timed('Eva Böhm', '17', '11:23:10'),
+    ],
+  );
+  expect(result.structuredContent).toMatchObject({
+    notices: ['Some speech links could not be matched in agenda item 1:1.'],
+    agenda: [
+      {
+        speakers: [
+          { protocol_url: `${origin + document}/RN/11` },
+          { protocol_url: null },
+          { protocol_url: `${origin + document}/RN/13` },
+          { protocol_url: null },
+          { protocol_url: `${origin + document}/RN/14` },
+          { protocol_url: null },
+          { protocol_url: null },
+          { protocol_url: null },
+        ],
+      },
+    ],
+  });
+  expect(contentText(result)).toContain('/RN/14');
+  expect(contentText(result)).not.toMatch(/RN\/(?:12|15|16|17)/);
+});
+
+it('distinguishes the day path from continuation parts and ignores foreign chair keys only', async () => {
+  const key = '/2?DEBATTE=10';
+  const next = `${key}&DEBATTE_TEIL=2`;
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : Response.json({
+          content: [
+            record(modern),
+            {
+              past_debates: [
+                debate(10, 2, 'TOP 1', [
+                  listed(1, 'Eva Böhm', '09:00'),
+                  listed(2, 'Ada Grün', '09:30'),
+                ]),
+                debate(11, 3, 'TOP 1', [listed(1, 'Tom Klein', '09:00')]),
+              ],
+            },
+            {
+              progress: [
+                {
+                  text: 'TOP 1 Budget',
+                  video: video + key,
+                  speeches: [
+                    timed('Präsidium', '10', '08:59:00', '/2?DEBATTE=300'),
+                    timed('Eva Böhm', '11', '09:00:10', key),
+                  ],
+                },
+                {
+                  text: 'Fortsetzung der Tagesordnung TOP 1 Budget',
+                  speeches: [timed('Ada Grün', '12', '09:30:10', next)],
+                },
+                {
+                  text: 'TOP 1 Budget',
+                  video: `${video}/3?DEBATTE=11`,
+                  speeches: [timed('Tom Klein', '13', '09:00:10', '/2?DEBATTE=11')],
+                },
+              ],
+            },
+          ],
+        }),
+  );
+  const result = await runToolContract(getSitting, {
+    url: `/gegenstand/${modern}`,
+    include_speakers: true,
+  });
+  expect(result.structuredContent).toMatchObject({
+    notices: ['Some speech links could not be matched in agenda item 11:3.'],
+    agenda: [
+      {
+        speakers: [
+          {
+            protocol_url: `${origin + document}/RN/11`,
+            video_url: `${origin + video}/2?DEBATTE=10&TS=11`,
+          },
+          {
+            protocol_url: `${origin + document}/RN/12`,
+            video_url: `${origin + video}/2?DEBATTE=10&DEBATTE_TEIL=2&TS=12`,
+          },
+        ],
+      },
+      { speakers: [{ protocol_url: null, video_url: null }] },
+    ],
+  });
+  expect(contentText(result)).toContain('/RN/12');
+  expect(contentText(result)).not.toContain('/RN/13');
+});
+
+it('accepts a stale TOP label only with the same day, debate and ordered speakers', async () => {
+  const key = '/3?DEBATTE=13';
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : Response.json({
+          content: [
+            record(modern),
+            {
+              past_debates: [
+                debate(13, 3, 'TOP 16-18', [listed(1, 'Friedrich Ofenauer', '12:45')]),
+                debate(14, 3, 'TOP 16-18', [listed(1, 'Ada Roth', '14:16')]),
+              ],
+            },
+            {
+              progress: [
+                {
+                  text: 'TOP 1-3 Budget',
+                  video: video + key,
+                  speeches: [timed('Friedrich Ofenauer', '10', '12:45:10', key)],
+                },
+                {
+                  text: 'TOP 1-3 Budget',
+                  video: `${video}/3?DEBATTE=14`,
+                  speeches: [
+                    timed('Ada Roth', '11', '14:16:19', '/3?DEBATTE=14'),
+                    timed('Other Speaker', '12', '14:18:30', '/3?DEBATTE=14'),
+                  ],
+                },
+              ],
+            },
+          ],
+        }),
+  );
+  const result = await runToolContract(getSitting, {
+    url: `/gegenstand/${modern}`,
+    include_speakers: true,
+  });
+  expect(result.structuredContent).toMatchObject({
+    notices: ['Some speech links could not be matched in agenda item 14:3.'],
+    agenda: [
+      { speakers: [{ protocol_url: `${origin + document}/RN/10` }] },
+      { speakers: [{ protocol_url: null }] },
+    ],
+  });
+  expect(contentText(result)).toContain('/RN/10');
+  expect(contentText(result)).not.toContain('/RN/11');
+});
+
+it('preserves office names with multiple degrees and full office labels', () => {
+  expect(parseSpeakerName('Landeshauptmann von Oberösterreich Mag. Thomas Stelzer')).toEqual({
+    surname: 'stelzer',
+    given: ['thomas'],
+  });
+  expect(
+    parseSpeakerName('Bundesministerin für Kunst, Kultur und Sport Eva Mayer, BSc MBA'),
+  ).toEqual({
+    surname: 'mayer',
+    given: ['eva'],
+  });
+});
+
+it('leaves a tied timed intervention unlinked even when a third speaker has the same name', async () => {
+  const result = await readDebate(
+    [listed(1, 'Eva Böhm', '09:00')],
+    [
+      timed('Eva Böhm', '10', '09:00:10'),
+      timed('Eva Böhm', '11', '09:00:10'),
+      timed('Eva Böhm', '12', '09:00:10'),
+    ],
+  );
+  expect(result.structuredContent).toMatchObject({
+    notices: ['Some speech links could not be matched in agenda item 1:1.'],
+    agenda: [{ speakers: [{ protocol_url: null, video_url: null }] }],
+  });
+  expect(contentText(result)).not.toContain('/RN/');
+});
+
+it('does not assign a single timed turn equally close to two listed turns', async () => {
+  const result = await readDebate(
+    [listed(1, 'Eva Böhm', '09:00'), listed(2, 'Eva Böhm', '09:01')],
+    [timed('Eva Böhm', '10', '09:00:30')],
+  );
+  expect(result.structuredContent).toMatchObject({
+    notices: ['Some speech links could not be matched in agenda item 1:1.'],
+    agenda: [{ speakers: [{ protocol_url: null }, { protocol_url: null }] }],
+  });
+  expect(contentText(result)).not.toContain('/RN/');
+});
+
+it('recovers across midnight only inside the time window and rejects malformed clocks', async () => {
+  const result = await readDebate(
+    [
+      listed(1, 'Ada Grün', null),
+      listed(2, 'Eva Böhm', '00:00'),
+      listed(3, 'Tom Klein', '00:01'),
+      listed(4, 'Sean Lang', '01:59'),
+    ],
+    [
+      timed('Eva Böhm', '10', '23:57:30'),
+      timed('Tom Klein', '11', '00:03:31'),
+      timed('Sean Lang', '12', '01:60:00'),
+    ],
+  );
+  expect(result.structuredContent).toMatchObject({
+    notices: ['Some speech links could not be matched in agenda item 1:1.'],
+    agenda: [
+      {
+        speakers: [
+          { protocol_url: null },
+          { protocol_url: `${origin + document}/RN/10` },
+          { protocol_url: null },
+          { protocol_url: null },
+        ],
+      },
+    ],
+  });
+  expect(contentText(result)).toContain('/RN/10');
+  expect(contentText(result)).not.toMatch(/RN\/(?:11|12)/);
+});
+
 it('joins modern speech groups by debate part and corroborates an ordered continuation', async () => {
   const base = '?DEBATTE=6';
   const pdf = `/dokument/${modern}/imfname_510.pdf`;
