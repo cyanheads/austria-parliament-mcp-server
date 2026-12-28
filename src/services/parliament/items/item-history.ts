@@ -4,6 +4,7 @@ import { forbidden } from '@cyanheads/mcp-ts-core/errors';
 import { load } from 'cheerio';
 import { absoluteUrl, isoDate, textOf, upstreamContract } from '../common.js';
 import { ORIGIN } from '../parliament-origin.js';
+import { trySittingPath } from '../proceedings/sitting-path.js';
 import { clubAlias, itemTypes } from '../reference-data.js';
 import {
   containsRestrictedLabel,
@@ -33,7 +34,8 @@ import {
   safeUrl,
 } from './item-identity.js';
 import { stageVotes } from './item-votes.js';
-import { reportAttribution } from './report-attribution.js';
+import { questionAnswers, questionStage } from './question-history.js';
+import { websiteAttribution } from './website-attribution.js';
 
 type Projection = { policy: Delistings; chamber: Chamber; period: string; excluded: Set<string> };
 type Related = ItemDetail['related_items'][number];
@@ -99,7 +101,7 @@ function documents(
       const format = document.type?.toUpperCase();
       if (
         parsed.origin !== ORIGIN ||
-        !/^\/dokument\/(?:[IVX]+|BR)\/(?:I|A|AUB|BNR|PET|NRSITZ|BRSITZ|I-BR|A-BR|AA(?:-BR)?|AAA|AEA(?:-BR)?|EAA|GAA|UEA(?:-BR)?|URH2|ZA|BS|BSE|BSESM)\/[1-9]\d*\/[^/]+\.(?:html|pdf)$/i.test(
+        !/^\/dokument\/(?:[IVX]+|BR)\/(?:I|A|AUB|BNR|PET|BI|NRSITZ|BRSITZ|I-BR|A-BR|AA(?:-BR)?|AAA|AEA(?:-BR)?|EAA|GAA|UEA(?:-BR)?|URH2|ZA|BS|BSE|BSESM)\/[1-9]\d*\/[^/]+\.(?:html|pdf)$/i.test(
           parsed.pathname,
         ) ||
         (format !== 'HTML' && format !== 'PDF')
@@ -186,7 +188,7 @@ function speeches(
 
 const unsupportedSharedSubtypes: ReadonlyMap<string, ReadonlySet<string>> = new Map([
   ['BR/I-BR', new Set(['APNR-BR'])],
-  ['NR/I', new Set(['RVS', 'EBR', 'VOLKBG', 'GABR', 'GABR13', 'RVEU', 'RVVB', 'RVESM'])],
+  ['NR/I', new Set(['EBR', 'VOLKBG', 'GABR', 'GABR13', 'RVEU', 'RVVB', 'RVESM'])],
 ]);
 
 function linkKind(path: string): ItemStage['links'][number]['kind'] {
@@ -199,28 +201,33 @@ function linkKind(path: string): ItemStage['links'][number]['kind'] {
   return 'other';
 }
 
+function stageKind(plain: string): ItemStage['kind'] {
+  if (/^Einlangen im (?:Nationalrat|Bundesrat)\b/i.test(plain)) return 'filing';
+  if (/^Übermittlung an\b/i.test(plain)) return 'transmission';
+  if (/^Schriftliche Beantwortung\b/i.test(plain)) return 'answer';
+  return /Mitteilung des Einlangens/i.test(plain) ? 'notice' : 'proceeding';
+}
+
 function stages(
   raw: RawStage[] | null | undefined,
   projection: Projection,
   phase: number | null,
   includeSpeeches: boolean,
-  mode: 'general' | 'question' | 'report' = 'general',
+  mode: 'general' | 'report' | ReturnType<typeof questionAnswers> = 'general',
 ): ItemDetail['stages'] {
-  const question = mode === 'question';
+  const question = typeof mode === 'object' ? mode : null;
   const report = mode === 'report';
   return (raw ?? []).map((stage) => {
     const original = stage.text ?? '';
     const plain = textOf(original);
-    const kind: ItemStage['kind'] = /^Einlangen im (?:Nationalrat|Bundesrat)\b/i.test(plain)
-      ? 'filing'
-      : /^Übermittlung an\b/i.test(plain)
-        ? 'transmission'
-        : /^Schriftliche Beantwortung\b/i.test(plain)
-          ? 'answer'
-          : /Mitteilung des Einlangens/i.test(plain)
-            ? 'notice'
-            : 'proceeding';
+    const procedure = question && questionStage(plain);
+    const date = isoDate(stage.date);
+    const kind = procedure?.kind ?? stageKind(plain);
     const links = rawLinks(original).flatMap(({ href, label }) => {
+      const answer =
+        question && procedure?.text === 'Schriftliche Beantwortung'
+          ? question.stageLink(href, label, date)
+          : null;
       const url = safeUrl(href, projection.policy);
       if (!url) return [];
       const parsed = new URL(url);
@@ -234,8 +241,14 @@ function stages(
         return [];
       }
       if (restricted?.family === 'statement') return [];
-      if (question && type !== 'sitting' && !(type === 'item' && restricted?.family === 'answer'))
-        return [];
+      if (question) {
+        if (answer) return [{ label: answer, url, kind: type }];
+        if (type !== 'sitting' || !trySittingPath(url)) return [];
+        const title = /^\d+\. Sitzung(?: des (?:Nationalrates|Bundesrates))?$/u.test(label)
+          ? label
+          : 'Plenary sitting';
+        return [{ label: title, url, kind: type }];
+      }
       if (restricted && !restricted.citation) return [];
       const title = restricted
         ? restrictedCitation(label)?.canonical === restricted.citation
@@ -248,18 +261,7 @@ function stages(
           : legalText(label, projection);
       return [{ label: title ?? url, url, kind: type }];
     });
-    let text = report ? null : legalText(original, projection);
-    if (question) {
-      if (kind === 'filing')
-        text =
-          /^Einlangen im (?:Nationalrat|Bundesrat)(?: \(Frist:\s*\d{1,2}\.\d{1,2}\.\d{4}\))?/i.exec(
-            plain,
-          )?.[0] ?? null;
-      else if (kind === 'answer') text = 'Schriftliche Beantwortung';
-      else if (kind === 'notice') text = 'Mitteilung des Einlangens';
-      else if (kind === 'transmission') text = 'Übermittlung an die zuständige Stelle';
-      else text = null;
-    }
+    const text = procedure ? procedure.text : report ? null : legalText(original, projection);
     const turns =
       mode !== 'general' || !stage.reden ? undefined : speeches(stage.reden, projection);
     const speechFields = includeSpeeches
@@ -267,7 +269,7 @@ function stages(
       : turns && { speaker_count: turns.length };
     return {
       phase,
-      date: isoDate(stage.date),
+      date,
       text,
       kind,
       priority: stage.priority ?? null,
@@ -322,7 +324,7 @@ function relatedItems(history: History, projection: Projection, report: boolean)
           ? citation
           : (existing?.citation ?? null),
       title: restricted ? null : (legalText(subject, projection) ?? existing?.title ?? null),
-      ...(relatesToReport && { source: reportAttribution }),
+      ...(relatesToReport && { source: websiteAttribution }),
       relationships,
     });
   };
@@ -343,33 +345,6 @@ function relatedItems(history: History, projection: Projection, report: boolean)
     for (const { href, label } of rawLinks(html)) put(href, label, null, relation);
   }
   return [...related.values()];
-}
-
-function answer(history: History, projection: Projection): ItemDetail['answer'] {
-  for (const stage of history.stages ?? []) {
-    if (!stage.text || !/^Schriftliche Beantwortung\b/i.test(textOf(stage.text))) continue;
-    for (const { href, label } of rawLinks(stage.text)) {
-      const path = itemPath(href);
-      const target = path ? restrictedTarget(path) : null;
-      if (!path || target?.family !== 'answer') continue;
-      const reference = history.reference?.find(
-        (entry) =>
-          entry.url &&
-          itemPath(entry.url) === path &&
-          entry.zitation &&
-          restrictedCitation(entry.zitation)?.canonical === target.citation,
-      );
-      const citation =
-        restrictedCitation(label)?.canonical === target.citation ? label : reference?.zitation;
-      if (!citation) continue;
-      return {
-        citation,
-        date: isoDate(stage.date),
-        url: safeUrl(ORIGIN + path, projection.policy),
-      };
-    }
-  }
-  return null;
 }
 
 function legalReferences(
@@ -486,7 +461,13 @@ function historyDetail(
   const phases: ItemDetail['phases'] = [];
   const orderedStages: ItemStage[] = [];
   const votes: ItemDetail['votes'] = [];
-  if (!question) {
+  const replies = question ? questionAnswers(history, policy) : null;
+  if (replies) {
+    for (const { phase, block } of historyPhases(history)) {
+      phases.push({ id: phase.id, name: null, empty: phase.empty ?? null, documents: [] });
+      orderedStages.push(...stages(block?.stages, projection, phase.id, includeSpeeches, replies));
+    }
+  } else {
     for (const { phase, block } of historyPhases(history)) {
       const name = legalText(phase.name ?? block?.name, projection);
       const phaseChamber: Chamber = /(?:^|\s)BR\b/.test(name ?? '')
@@ -508,16 +489,11 @@ function historyDetail(
       );
     }
   }
-  const topStages = stages(
-    history.stages,
-    projection,
-    null,
-    includeSpeeches,
-    question ? 'question' : 'general',
-  );
+  const topStages = stages(history.stages, projection, null, includeSpeeches, replies ?? 'general');
   orderedStages.push(...topStages);
   if (!question) votes.push(...stageVotes(topStages, null, chamber, projection.period));
-  const filing = topStages.find((stage) => stage.kind === 'filing')?.text ?? '';
+  const answers = replies?.collect();
+  const filing = orderedStages.find((stage) => stage.kind === 'filing')?.text ?? '';
   const deadline = /\bFrist:\s*(\d{1,2}\.\d{1,2}\.\d{4})/.exec(filing)?.[1];
   const terms = (field: History['topics']) =>
     (field?.data?.bubbles ?? []).flatMap(({ label }) => legalText(label, projection) ?? []);
@@ -538,7 +514,7 @@ function historyDetail(
             text: legalText(history.status.description, projection),
           },
     short_information:
-      question || !history.shortinfo
+      question || type === 'treaty' || !history.shortinfo
         ? null
         : {
             title: legalText(history.shortinfo.titel, projection),
@@ -553,6 +529,7 @@ function historyDetail(
     related_items: question ? [] : relatedItems(history, projection, false),
     people: (history.names ?? []).flatMap((entry) => {
       const person = personHref(entry.url);
+      if (type === 'citizens_initiative' && (!person || policy.blocked(person.url))) return [];
       const name = legalText(entry.name, projection);
       return name
         ? [
@@ -590,7 +567,8 @@ function historyDetail(
             : [];
         }),
     votes,
-    answer: question ? answer(history, projection) : null,
+    answer: answers?.[0] ?? null,
+    ...(answers && { answers }),
   };
 }
 
@@ -649,12 +627,14 @@ export async function getItemHistory(
       citation: content.zitation,
       url,
     };
+  const detail = historyDetail(content, selected, policy, includeSpeeches);
   return {
     found: true,
     url,
-    ...historyDetail(content, selected, policy, includeSpeeches),
-    source: report
-      ? { url, ...reportAttribution, changes: 'Normalized factual report metadata.' }
-      : source(url),
+    ...detail,
+    source:
+      report || detail.type === 'treaty'
+        ? { url, ...websiteAttribution, changes: `Normalized factual ${detail.type} metadata.` }
+        : source(url),
   };
 }

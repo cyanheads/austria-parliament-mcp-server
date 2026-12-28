@@ -39,6 +39,84 @@ it('uses canonical item paths and citations for case-insensitive selectors', asy
   expect(contentText(invalid)).toContain('recognized citation');
 });
 
+it('keeps parliamentary source validation separate from reader spellings', () => {
+  expect(safeCitation('2238 BlgNR')).toBe(false);
+  expect(safeCitation('2238 der Beilagen')).toBe(false);
+  expect(safeCitation('11416 BlgBR')).toBe(false);
+  expect(resolveItem({ citation: '2238 d.B', period: 27 })).toMatchObject({
+    citation: '2238 d.B.',
+    path: '/gegenstand/XXVII/I/2238',
+  });
+});
+
+it('normalizes Beilagen aliases, prefixes and inline periods together', () => {
+  for (const prefix of ['', 'RV ', 'ErläutRV ', 'ErlRV ', 'AB ']) {
+    for (const suffix of ['dB', 'd. B.', 'd.B.', 'der Beilagen', 'BlgNR']) {
+      const base = `${prefix}2238 ${suffix}`;
+      for (const selector of [
+        { citation: base, period: 27 },
+        { citation: `${base} 27. GP` },
+        { citation: `${base.toUpperCase()} (XXVII. GP)`, period: '27' },
+        { citation: `${base.toLowerCase()}  (27. gp)`, period: 'XXVII.' },
+      ]) {
+        expect(resolveItem(selector)).toEqual({
+          path: '/gegenstand/XXVII/I/2238',
+          citation: '2238 d.B.',
+          period: 'XXVII',
+          mode: 'history',
+        });
+      }
+    }
+  }
+  expect(resolveItem({ citation: '11416 blgbr' })).toEqual({
+    path: '/gegenstand/BR/I-BR/11416',
+    citation: '11416/BR d.B.',
+    period: null,
+    mode: 'history',
+  });
+});
+
+it.each(['3000/J', '13/BI', 'III-100 d.B.', '1/A(E)'])(
+  'directs callers to supply a separate period for %s',
+  async (citation) => {
+    const request = stubParliament(() => robots());
+    for (const suffix of [' (XXVIII. GP)', ' XXVIII. GP']) {
+      const result = await runToolContract(getItem, { citation: citation + suffix });
+      expect(result.structuredContent).toMatchObject({
+        error: { data: { reason: 'invalid_identifier' } },
+      });
+      expect(contentText(result)).toContain('Only numbered Beilagen');
+      expect(contentText(result)).not.toContain('include the period inline or in period');
+    }
+    expect(request).not.toHaveBeenCalled();
+    expect(resolveItem({ citation, period: 28 })).toMatchObject({ period: 'XXVIII', citation });
+  },
+);
+
+it('rejects ambiguous Beilagen selectors before fetching and suggests examples', async () => {
+  const request = stubParliament(() => robots());
+  for (const input of [
+    { citation: '2238 BlgNR' },
+    { citation: '2238', period: 27 },
+    { citation: 'ErlRV 2238 dB (XXVII. GP)', period: 28 },
+    { citation: '11416 BlgBR', period: 27 },
+    { citation: '11416 BlgBR 27. GP' },
+    { citation: '2238 d.B. (XXVII. GP' },
+    { citation: '2238 BlgNR 27. GP)' },
+    { citation: 'AB 2521/AB', period: 28 },
+  ]) {
+    const result = await runToolContract(getItem, input);
+    expect(result.structuredContent).toMatchObject({
+      error: { data: { reason: 'invalid_identifier' } },
+    });
+    for (const example of ['2238 d.B.', '1/A(E)', '3000/J', 'III-100 d.B.', '11416/BR d.B.'])
+      expect(contentText(result)).toContain(example);
+  }
+  const answer = await runToolContract(getItem, { citation: '2521/AB', period: 28 });
+  expect(answer.structuredContent).toMatchObject({ error: { data: { reason: 'not_licensed' } } });
+  expect(request).not.toHaveBeenCalled();
+});
+
 it('preserves canonical-only routing for item families outside search coverage', async () => {
   stubParliament((url) => {
     expect(url.pathname).toBe('/robots.txt');

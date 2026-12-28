@@ -25,6 +25,29 @@
     },
     {
       "chamber": "NR",
+      "vhg": "RVS",
+      "label": "Staatsverträge",
+      "group_count": 2586,
+      "subtypes": [
+        {
+          "doktyp": "RVS",
+          "label": "Regierungsvorlage: Staatsvertrag",
+          "sample": {
+            "citation": "960 d.B.",
+            "citation_form": "number_space_suffix",
+            "citation_suffix": "d.B.",
+            "ityp": "I",
+            "path": "/gegenstand/XXVII/I/960",
+            "row_label": "Regierungsvorlage: Staatsvertrag",
+            "vhg2": "RVS",
+            "period": "XXVII"
+          },
+          "count": null
+        }
+      ]
+    },
+    {
+      "chamber": "NR",
       "vhg": "ANTR",
       "label": "Anträge",
       "group_count": 29375,
@@ -425,6 +448,29 @@
             "row_label": "Petition im Nationalrat",
             "vhg2": "PET",
             "period": "XXVII"
+          },
+          "count": null
+        }
+      ]
+    },
+    {
+      "chamber": "NR",
+      "vhg": "BI",
+      "label": "Bürgerinitiativen",
+      "group_count": 489,
+      "subtypes": [
+        {
+          "doktyp": "BI",
+          "label": "Bürgerinitiative",
+          "sample": {
+            "citation": "13/BI",
+            "citation_form": "slash",
+            "citation_suffix": "BI",
+            "ityp": "BI",
+            "path": "/gegenstand/XXVIII/BI/13",
+            "row_label": "Bürgerinitiative",
+            "vhg2": "BI",
+            "period": "XXVIII"
           },
           "count": null
         }

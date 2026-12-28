@@ -50,6 +50,20 @@ it('opens a bill by its published composite citation or base citation', async ()
   }
 });
 
+it('keeps the composite citation when opening a bill by a BlgNR alias', async () => {
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(url.pathname).toBe(path);
+    return Response.json({
+      pagetype: 'geschichtsseite',
+      content: { gp_code: 'XXVIII', ityp: 'I', inr: 735, doktyp: 'RV', zitation: citation },
+    });
+  });
+  const result = await runToolContract(getItem, { citation: 'ErläutRV 735 BlgNR (28. GP)' });
+  expect(result.structuredContent).toMatchObject({ id: 'XXVIII/I/735', citation });
+  expect(contentText(result)).toContain(citation);
+});
+
 it.each([
   ['XXVIII/URH2/1', 'URH2', '1/URH2', '1/URH2', 'ANTR'],
   ['XXIV/I/2161', 'RV', '2161 und Zu 2161 d.B', '2161 d.B.', 'RV'],

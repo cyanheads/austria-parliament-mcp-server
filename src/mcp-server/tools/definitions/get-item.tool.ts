@@ -11,7 +11,7 @@ import {
 
 export const getItem = tool('atparl_get_item', {
   description:
-    'Read Austrian item stages, club votes, debates, documents and gazette references. Stages show speech counts where available. Set include_speeches: true for full turns. Reports expose factual metadata. Written questions expose procedural metadata only. Official item links outside coverage return unsupported_family.',
+    'Read Austrian item stages, club votes, debates, documents and gazette references. Stages show speech counts where available. Set include_speeches: true for full turns. Reports and treaties carry factual metadata under website terms. Written questions expose procedural metadata only. Use answers for all written replies and stages for oral replies. Official item links outside coverage return unsupported_family.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({
     id: blankAsUnset(z.string().trim().min(1)).describe(
@@ -21,7 +21,7 @@ export const getItem = tool('atparl_get_item', {
       'Official item URL from atparl_search_items or a /gegenstand/ path.',
     ),
     citation: blankAsUnset(z.string().trim().min(1)).describe(
-      'Official citation such as 203 d.B., 438/A(E)-BR/2026, III-100 d.B. or III-928-BR/2026 d.B. Citation codes are case-insensitive.',
+      'Case-insensitive citation such as 203 d.B., 438/A(E)-BR/2026, III-100 d.B. or III-928-BR/2026 d.B. Also accepts dB, d. B., der Beilagen, ErläutRV 2238 BlgNR 27. GP and 11416 BlgBR.',
     ),
     period: blankAsUnset(
       z.union([
@@ -29,7 +29,7 @@ export const getItem = tool('atparl_get_item', {
         z.number().int().positive().describe('Arabic legislative period number.'),
       ]),
     ).describe(
-      'Required with a Nationalrat citation. Omit for Bundesrat citations, item IDs and URLs.',
+      'Required for Nationalrat citations. Only numbered Beilagen citations can supply the period inline, as in 2238 d.B. (XXVII. GP). If you supply both, they must match. Omit for Bundesrat citations, item IDs and URLs.',
     ),
     fields: z
       .array(itemHistoryField)
@@ -51,7 +51,8 @@ export const getItem = tool('atparl_get_item', {
       reason: 'invalid_identifier',
       code: JsonRpcErrorCode.ValidationError,
       when: 'The item selector is malformed or ambiguous',
-      recovery: 'Supply one item ID, Parliament URL or recognized citation.',
+      recovery:
+        'Supply one item ID, Parliament URL or recognized citation. For 3000/J, 13/BI or III-100 d.B., pass period separately.',
       thrownBy: 'service',
     },
     {

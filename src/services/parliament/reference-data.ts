@@ -1,6 +1,7 @@
 /** @fileoverview Verified vocabularies for the Parliament's filter service. */
 import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import clubTable from './data/clubs.json' with { type: 'json' };
+import itemTerms from './data/item-terms.json' with { type: 'json' };
 import typeTable from './data/item-types.json' with { type: 'json' };
 import memberClubTable from './data/member-clubs.json' with { type: 'json' };
 import memberTable from './data/member-dimensions.json' with { type: 'json' };
@@ -14,6 +15,8 @@ type Subtype = (typeof typeTable.entries)[number]['subtypes'][number];
 export const itemTypes: { chamber: string; vhg: string; label: string; subtypes: Subtype[] }[] =
   typeTable.entries;
 export const topics = topicTable.entries;
+/** Snapshot of FP_001 SW and EUROVOC selectors, open to new values upstream. */
+export const itemVocabularies = { keywords: itemTerms.keywords, eurovoc: itemTerms.eurovoc };
 type Club = { short_name: string; code: string | null };
 export const clubs: Record<
   keyof typeof clubTable.entries,

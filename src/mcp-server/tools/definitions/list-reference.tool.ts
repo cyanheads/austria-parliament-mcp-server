@@ -2,21 +2,24 @@
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../../../services/parliament/blank-as-unset.js';
+import { committeeIndex } from '../../../services/parliament/committee-index.js';
 import {
   absoluteUrl,
   formatRecord,
-  isoDate,
   linksOf,
-  upstreamContract,
   viennaTimestamp,
 } from '../../../services/parliament/common.js';
 import { familyOf } from '../../../services/parliament/items/item-identity.js';
-import { reportAttribution } from '../../../services/parliament/items/report-attribution.js';
+import {
+  usesWebsiteTerms,
+  websiteAttribution,
+} from '../../../services/parliament/items/website-attribution.js';
 import { ORIGIN } from '../../../services/parliament/parliament-origin.js';
 import {
   CURRENT_PERIOD,
   clubs,
   itemTypes,
+  itemVocabularies,
   memberDimensions,
   periodCode,
   periods,
@@ -30,6 +33,8 @@ const topic = z.enum([
   'periods',
   'item_types',
   'topics',
+  'keywords',
+  'eurovoc',
   'clubs',
   'status_and_phases',
   'speech_kinds',
@@ -43,7 +48,11 @@ const link = z
   })
   .describe('Published agenda link.');
 const entry = z.object({
-  code: z.string().describe('Source code or public selector.'),
+  code: z
+    .string()
+    .describe(
+      'Source code or public selector. Pass a committee code to atparl_search_members as committee.',
+    ),
   label: z
     .string()
     .nullable()
@@ -68,7 +77,7 @@ const entry = z.object({
       license_url: z.string().describe('URL of the applicable terms.'),
     })
     .optional()
-    .describe('Separate attribution for report subtype metadata.'),
+    .describe('Separate attribution for report and treaty subtype metadata.'),
   letter: z
     .string()
     .nullable()
@@ -84,26 +93,14 @@ const entry = z.object({
     .describe('Published formats of the latest committee agenda.'),
 });
 type Entry = z.infer<typeof entry>;
-const committeeRow = z.object({
-  TITLE: z.string(),
-  LINK: z.string(),
-  GREMIUM: z.string(),
-  GP_CODE: z.string().nullish(),
-  SITZUNGEN_LINK: z.string().nullish(),
-  RECENTAGENDA: z.string().nullish(),
-  AKTIV_TEXT: z.string(),
-  AUS_ART: z.string(),
-  AUS_VON: z.string().nullish(),
-  AUS_BIS: z.string().nullish(),
-});
 
 export const listReference = tool('atparl_list_reference', {
   description:
-    'Look up Austrian parliamentary periods, item types, German topics, club codes, procedural statuses, speech kinds, or committees and their latest agendas. Use these values in search filters.',
+    'Look up Austrian parliamentary periods, item types, German topics, keywords, EuroVoc terms, club codes, procedural statuses, speech kinds, or committees and their latest agendas. Use these values in search filters.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.object({
     topic: topic.describe(
-      'Choose periods, item_types or topics for item search values, clubs for club and member affiliation values, status_and_phases for status (atparl_search_items status filter and status.code) and legislative_phase (atparl_get_item phases[].id), speech_kinds for procedural speech codes, or committees for committee and agenda links.',
+      'Choose periods, item_types, topics, keywords or eurovoc for item search values, clubs for club and member affiliation values, status_and_phases for status (atparl_search_items status filter and status.code) and legislative_phase (atparl_get_item phases[].id), speech_kinds for procedural speech codes, or committees for committee and agenda links.',
     ),
     period: blankAsUnset(
       z.union([
@@ -207,6 +204,13 @@ export const listReference = tool('atparl_list_reference', {
         };
       case 'topics':
         return { ...base, entries: topics.map((label) => ({ code: label, label })) };
+      case 'keywords':
+      case 'eurovoc':
+        return {
+          ...base,
+          source: `${ORIGIN}/Filter/api/filterform/form?fbez=FP_001`,
+          entries: itemVocabularies[input.topic].map((label) => ({ code: label, label })),
+        };
       case 'speech_kinds':
         return { ...base, entries: speechKinds };
       case 'status_and_phases':
@@ -238,7 +242,7 @@ export const listReference = tool('atparl_list_reference', {
                 vhg: group.vhg,
                 path_type: sub.sample.ityp,
                 citation_suffix: sub.sample.citation_suffix,
-                ...(family === 'report' && { source: reportAttribution }),
+                ...(usesWebsiteTerms(family) && { source: websiteAttribution }),
               }));
             }),
             {
@@ -285,22 +289,9 @@ export const listReference = tool('atparl_list_reference', {
         const entries: Entry[] = [];
         let dataAsOf: string | undefined;
         for (const ch of chambers) {
-          const dimensions: Record<string, string[]> = {
-            GREMIUM: [ch],
-            AUS_ART: ['AUS', 'UA', 'USA'],
-          };
-          if (ch === 'NR' && period) dimensions.GP_CODE = [period];
-          if (ch === 'BR') dimensions.AKTIV = ['J', 'N'];
-          const result = await source.filter(2008, dimensions, { showAll: true }, ctx.signal);
+          const result = await committeeIndex(ch, period, policy, ctx.signal);
           dataAsOf = viennaTimestamp(result.lastSync);
-          for (const raw of result.rows) {
-            const parsed = committeeRow.safeParse(raw);
-            if (!parsed.success)
-              upstreamContract('Parliament returned an incomplete committee record.');
-            const r = parsed.data;
-            if (policy.blocked(r.LINK)) continue;
-            const start = isoDate(r.AUS_VON);
-            const end = isoDate(r.AUS_BIS);
+          for (const { r, start, end } of result.entries) {
             if (
               ch === 'BR' &&
               scope &&

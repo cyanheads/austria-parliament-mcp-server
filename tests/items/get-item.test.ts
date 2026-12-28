@@ -1570,6 +1570,249 @@ it.each([{ blocked: false }, { blocked: true }])(
   },
 );
 
+it('retains answer-only selection and attribution when ministries answer separately', async () => {
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(url.pathname).toBe('/gegenstand/XXVIII/J/394');
+    return history({
+      ...bill,
+      ityp: 'J',
+      doktyp: 'J',
+      inr: 394,
+      zitation: '394/J',
+      stages: [405, 410].map((number) => ({
+        date: '10.04.2025',
+        text: `Schriftliche Beantwortung (<a href="/gegenstand/XXVIII/AB/${number}">${number}/AB</a>)`,
+      })),
+    });
+  });
+  const id = 'XXVIII/J/394';
+  const first = await runToolContract(getItem, { id, fields: ['answer'] });
+  expect(first.structuredContent).toMatchObject({
+    id,
+    source: { attribution: 'Parlament Österreich, CC BY 4.0' },
+    answer: { citation: '405/AB', date: '2025-04-10' },
+  });
+  expect(JSON.stringify(first)).not.toMatch(/410\/AB|stages|answers/);
+  expect(contentText(first)).toContain('405/AB');
+  const all = await runToolContract(getItem, { id, fields: ['answers'] });
+  expect(all.structuredContent).toMatchObject({
+    id,
+    source: { attribution: 'Parlament Österreich, CC BY 4.0' },
+    answers: [
+      { citation: '405/AB', date: '2025-04-10', url: `${origin}/gegenstand/XXVIII/AB/405` },
+      { citation: '410/AB', date: '2025-04-10', url: `${origin}/gegenstand/XXVIII/AB/410` },
+    ],
+  });
+  expect(all.structuredContent).not.toHaveProperty('answer');
+  expect(contentText(all)).toContain('410/AB');
+  expect(contentText(all)).not.toContain('answer:');
+});
+
+it('preserves the fixed withdrawal label without the linked supplement', async () => {
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : history({
+          ...bill,
+          ityp: 'J',
+          doktyp: 'J',
+          inr: 6964,
+          zitation: '6964/J',
+          stages: [
+            {
+              date: '21.10.2026',
+              text: 'Zurückziehung der Vorlage <a href="/gegenstand/XXVIII/J/6964/U1">Private</a>',
+            },
+          ],
+        }),
+  );
+  const result = await runToolContract(getItem, { id: 'XXVIII/J/6964' });
+  expect(result.structuredContent).toMatchObject({
+    stages: [{ text: 'Zurückziehung der Vorlage', date: '2026-10-21', links: [] }],
+    answer: null,
+    answers: [],
+  });
+  expect(contentText(result)).toContain('Zurückziehung der Vorlage');
+  expect(JSON.stringify(result)).not.toMatch(/Private|\/U1/);
+});
+
+it('keeps procedural labels and safe protocol links in urgent Bundesrat phases', async () => {
+  const sitting = '/gegenstand/BR/BRSITZ/968';
+  const protocol = '/dokument/BR/BRSITZ/968/fnameorig_1672958.html#RU_327338';
+  const labels = [
+    'Dringliche Behandlung verlangt',
+    'Aufruf der dringlichen Anfrage',
+    'Mündliche Begründung der dringlichen Anfrage',
+    'Mündliche Beantwortung',
+    'Debatte',
+    'Wortmeldungen in der Debatte',
+    'Dringliche Anfrage',
+    'Unselbständiger Entschließungsantrag',
+    'Misstrauensantrag',
+  ];
+  const documents = [
+    {
+      title: 'Private',
+      documents: [{ type: 'PDF', link: '/dokument/BR/J-BR/4203/imfname_1.pdf' }],
+    },
+  ];
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots('/gegenstand/BR/BRSITZ/969');
+    return history({
+      gp_code: 'BR',
+      nr_gp_code: 'XXVII',
+      ityp: 'J-BR',
+      doktyp: 'J-BR',
+      inr: 4203,
+      zitation: '4203/J-BR/2024',
+      progress: [{ id: 5 }, { id: 7 }],
+      phase: [
+        {
+          id: 7,
+          name: 'Private',
+          documents,
+          stages: labels.map((label) => ({
+            text: `<a href="${sitting}">968. Sitzung</a>: ${label} Private <a href="/gegenstand/BR/BRSITZ/969">969. Sitzung</a>`,
+            reden: { data: { header: [], rows: [['Private']] } },
+            fsth: [{ url: protocol, text: 'Private' }],
+            documents,
+          })),
+        },
+        { id: 5, stages: [{ text: 'Einlangen im Bundesrat (Frist: 27.08.2024)' }] },
+      ],
+      stages: [
+        { text: 'Private <a href="https://example.com/gegenstand/BR/BRSITZ/1">Private</a>' },
+      ],
+    });
+  });
+  const id = 'BR/J-BR/4203';
+  const result = await runToolContract(getItem, { id, include_speeches: true });
+  expect(result.structuredContent).toMatchObject({
+    deadline: '2024-08-27',
+    stages: [
+      { phase: 5, kind: 'filing' },
+      ...labels.map((text) => ({
+        phase: 7,
+        kind: text === 'Mündliche Beantwortung' ? 'answer' : 'proceeding',
+        text,
+        links: [{ kind: 'sitting', url: origin + sitting }],
+        protocol: [{ url: origin + protocol }],
+        documents: [],
+        speeches: [],
+      })),
+      { phase: null, text: null, links: [] },
+    ],
+    answer: null,
+    answers: [],
+  });
+  expect(contentText(result)).toContain('Mündliche Beantwortung');
+  expect(contentText(result)).toContain('2024-08-27');
+  expect(JSON.stringify(result)).not.toMatch(/Private|969|example\.com|speaker_count/);
+});
+
+it('deduplicates written answers across phases and references before redacting links', async () => {
+  const path = '/gegenstand/XXVII/AB/10671';
+  const request = stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots(path);
+    expect(url.pathname).toBe('/gegenstand/XXVII/J/11286');
+    return history({
+      gp_code: 'XXVII',
+      ityp: 'J',
+      doktyp: 'J',
+      inr: 11286,
+      zitation: '11286/J',
+      phase: [
+        {
+          id: 1,
+          stages: [
+            { text: 'Einlangen im Nationalrat (Frist: 15.08.2022)' },
+            {
+              date: '08.07.2022',
+              text: `Schriftliche Beantwortung (<a href="${path}">10671/AB</a>)`,
+            },
+          ],
+        },
+        {
+          id: 4,
+          stages: [
+            { text: '162. Sitzung des Nationalrates: Mündliche Beantwortung durch Private' },
+          ],
+        },
+      ],
+      reference: [
+        { text: 'Beantwortung', url: origin + path, zitation: '10671/AB', subject: 'Private' },
+        { text: 'Beantwortung', url: '/gegenstand/XXVII/AB/777', zitation: '999/AB' },
+        { text: 'Beantwortung', url: '/gegenstand/XXVII/AB/888', zitation: '888/AB Private' },
+      ],
+    });
+  });
+  const result = await runToolContract(getItem, { id: 'XXVII/J/11286' });
+  const answer = { citation: '10671/AB', date: '2022-07-08', url: null };
+  expect(result.structuredContent).toMatchObject({
+    deadline: '2022-08-15',
+    answer,
+    answers: [answer],
+    stages: [{ phase: 1 }, { phase: 1 }, { phase: 4, kind: 'answer' }],
+  });
+  expect(contentText(result)).toContain('10671/AB');
+  expect(contentText(result)).toContain('2022-07-08');
+  expect(JSON.stringify(result)).not.toMatch(/Private|999|888|\/AB\/10671/);
+  expect(request).toHaveBeenCalledTimes(2);
+});
+
+it('retains only explicit matching standalone Bundesrat answer references', async () => {
+  const path = '/gegenstand/BR/AB-BR/3442';
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : history({
+          gp_code: 'BR',
+          ityp: 'J-BR',
+          doktyp: 'J-BR',
+          inr: 3713,
+          zitation: '3713/J-BR/2020',
+          reference: [
+            { text: 'Beantwortung', url: path, zitation: '3442/AB-BR/2020', subject: 'Private' },
+            { url: '/gegenstand/BR/AB-BR/77', zitation: '77/AB-BR/2020' },
+            { text: 'Beantwortung', url: '/gegenstand/BR/SN/78', zitation: '78/SN' },
+            { text: 'Beantwortung', url: '/gegenstand/BR/ABM-BR/79', zitation: '79/ABM-BR/2020' },
+            { text: 'Beantwortung', url: '/gegenstand/BR/AB-BR/80', zitation: '80/ABPR-BR/2020' },
+          ],
+        }),
+  );
+  const result = await runToolContract(getItem, { id: 'BR/J-BR/3713' });
+  const answer = { citation: '3442/AB-BR/2020', date: null, url: origin + path };
+  expect(result.structuredContent).toMatchObject({ answer, answers: [answer] });
+  expect(contentText(result)).toContain('3442/AB-BR/2020');
+  expect(JSON.stringify(result)).not.toMatch(/Private|77\/AB|78\/SN/);
+});
+
+it.each([
+  ['1358/JPR-BR/98', '1254/ABPR-BR/98', '1254', 'JPR-BR'],
+  ['4233/JPR-BR/2024', '3897/ABPR-BR/2024', '3897', 'JPR-BR'],
+  ['2362/J-BR/2005', '2166/AB-BR/2005 und Zu 2166/AB-BR/2005', '2166', 'J-BR'],
+])('matches BR reply routes for %s', async (zitation, citation, number, doktyp) => {
+  const path = `/gegenstand/BR/AB-BR/${number}`;
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : history({
+          gp_code: 'BR',
+          ityp: 'J-BR',
+          doktyp,
+          inr: zitation.split('/')[0],
+          zitation,
+          stages: [{ text: `Schriftliche Beantwortung (<a href="${path}">${citation}</a>)` }],
+        }),
+  );
+  const result = await runToolContract(getItem, { citation: zitation });
+  expect(result.structuredContent).toMatchObject({
+    answers: [{ citation, url: origin + path }],
+  });
+  expect(contentText(result)).toContain(citation);
+});
+
 it('keeps a pending question unanswered without an explicit answer stage', async () => {
   stubParliament((url) => {
     if (url.pathname === '/robots.txt') return robots();
@@ -1763,6 +2006,107 @@ it.each([
 );
 
 it.each([
+  ['XXVII', 960],
+  ['XXV', 1500],
+] as const)('resolves the shared treaty route in %s', async (gp, number) => {
+  const id = `${gp}/I/${number}`;
+  const citation = `${number} d.B.`;
+  const link = `/dokument/${id}/fname_985737.pdf`;
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(url.pathname).toBe(`/gegenstand/${id}`);
+    return history({
+      gp_code: gp,
+      ityp: 'I',
+      inr: number,
+      doktyp: 'RVS',
+      zitation: citation,
+      shortinfo: { teil1: 'Private narrative' },
+      documents: [{ documents: [{ type: 'PDF', link }] }],
+      status: {
+        bgbllinks: [
+          {
+            link: 'https://www.ris.bka.gv.at/Dokument.wxe?Abfrage=BgblAuth&Dokumentnummer=BGBLA_2023_III_6',
+          },
+        ],
+      },
+      phase: [
+        {
+          id: 4,
+          name: 'Plenarberatungen NR',
+          stages: [{ text: 'Genehmigung<br>Dafür: SPÖ, dagegen: -' }],
+        },
+        {
+          id: 7,
+          name: 'Plenarberatungen BR',
+          stages: [{ text: 'Antrag, keinen Einspruch zu erheben, angenommen' }],
+        },
+      ],
+    });
+  });
+  for (const selector of [{ id }, { citation, period: gp }, { url: `/gegenstand/${id}` }]) {
+    const result = await runToolContract(getItem, selector);
+    expect(result.structuredContent).toMatchObject({
+      found: true,
+      id,
+      type: 'treaty',
+      votes: [{ chamber: 'NR' }, { chamber: 'BR' }],
+      documents: [{ alternatives: [{ url: origin + link }] }],
+      gazette: [{ citation: 'BGBl. III Nr. 6/2023' }],
+      source: { attribution: 'Parlament Österreich, website terms' },
+    });
+    expect(contentText(result)).toContain('website terms');
+    expect(contentText(result)).toContain('BGBl. III Nr. 6/2023');
+    expect(JSON.stringify(result)).not.toContain('Private narrative');
+  }
+});
+
+it('projects initiative documents without unlinked first signatories or statements', async () => {
+  const link = '/dokument/XXVIII/BI/13/imfname_1657953.pdf';
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots('/person/502')
+      : history({
+          gp_code: 'XXVIII',
+          ityp: 'BI',
+          inr: 13,
+          doktyp: 'BI',
+          zitation: '13/BI',
+          names: [
+            { name: 'Private Citizen' },
+            { name: 'Private Other', url: 'https://example.com/person/1' },
+            { name: 'Private Delisted', url: '/person/502' },
+            { name: 'Public Member', url: '/person/501' },
+          ],
+          documents: [
+            { documents: [{ type: 'PDF', link }] },
+            {
+              title: 'Private statement',
+              documents: [{ type: 'PDF', link: '/dokument/XXVIII/SN/1/imfname_1.pdf' }],
+            },
+          ],
+        }),
+  );
+  const id = 'XXVIII/BI/13';
+  for (const selector of [
+    { id },
+    { citation: '13/BI', period: 28 },
+    { url: `/gegenstand/${id}` },
+  ]) {
+    const result = await runToolContract(getItem, selector);
+    expect(result.structuredContent).toMatchObject({
+      id,
+      type: 'citizens_initiative',
+      people: [{ name: 'Public Member', pad: '501' }],
+      documents: [{ alternatives: [{ url: origin + link }] }],
+      source: { attribution: 'Parlament Österreich, CC BY 4.0' },
+    });
+    expect(contentText(result)).toContain(link);
+    expect(JSON.stringify(result)).not.toMatch(/Private|\/SN\//);
+  }
+});
+
+it.each([
   {
     id: 'BR/I-BR/11414',
     gp_code: 'BR',
@@ -1771,15 +2115,6 @@ it.each([
     inr: 11414,
     doktyp: 'APNR-BR',
     citation: '11414/BR d.B.',
-  },
-  {
-    id: 'XXV/I/1500',
-    gp_code: 'XXV',
-    nr_gp_code: 'XXV',
-    ityp: 'I',
-    inr: 1500,
-    doktyp: 'RVS',
-    citation: '1500 d.B.',
   },
   {
     id: 'XXIII/I/680',

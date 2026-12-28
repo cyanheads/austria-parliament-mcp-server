@@ -2,6 +2,7 @@
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { resolveTerm } from '@/services/parliament/items/item-terms.js';
 import { expectStrictLimitRejection } from '../helpers/page-limit.js';
 import { contentText, filterEnvelope, origin, robots, stubParliament } from '../source/fixtures.js';
 
@@ -11,6 +12,41 @@ beforeEach(async () => {
   ({ searchItems } = await import('@/mcp-server/tools/definitions/search-items.tool.js'));
 });
 afterEach(() => vi.unstubAllGlobals());
+
+it.each([
+  ['–', 1],
+  ['-', 1],
+  ['Erneuerbaren - Ausbau', 0],
+  ['Bundesfinanzgesetz 2027 - BFG 2027', 1],
+  ['Bundesfinanzgesetz  2027', 1],
+  ['"Let\'s"', 1],
+  ['Österreich', 1],
+] as const)(
+  'matches title phrases without widening standalone punctuation (%s)',
+  async (title_contains, count) => {
+    stubParliament((url) =>
+      url.pathname === '/robots.txt'
+        ? robots()
+        : index([
+            bill(1, 2, 'Bundesfinanzgesetz 2027 – BFG 2027'),
+            bill(2, 1, 'Erneuerbaren-Ausbau „Let´s“ Öster\u00adreich'),
+          ]),
+    );
+    const result = await runToolContract(searchItems, { type: 'government_bill', title_contains });
+    expect(result.structuredContent).toMatchObject({ count });
+    if (count) expect(contentText(result)).toContain('d.B.');
+  },
+);
+
+it('rejects soft hyphens alone before a title scan', async () => {
+  const request = stubParliament(() => robots());
+  const result = await runToolContract(searchItems, {
+    type: 'government_bill',
+    title_contains: '\u00ad',
+  });
+  expect(result.structuredContent).toMatchObject({ error: { data: { reason: 'invalid_filter' } } });
+  expect(request).not.toHaveBeenCalled();
+});
 
 const fields = [
   'HIS_URL',
@@ -146,10 +182,38 @@ it.each([
   },
 );
 
+it.each([
+  ['treaty', 'RVS', 'XXVII/I/960', '960 d.B.', 'website terms'],
+  ['citizens_initiative', 'BI', 'XXVIII/BI/13', '13/BI', 'CC BY 4.0'],
+] as const)('credits NR %s results', async (type, code, id, citation, terms) => {
+  const period = id.split('/')[0];
+  const request = stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(JSON.parse(String(init?.body))).toEqual({
+      NRBR: ['NR'],
+      GP_CODE: [period],
+      VHG: [code],
+    });
+    return index([[`/gegenstand/${id}`, citation, 'NR', period, code, code, 1, 'Titel']]);
+  });
+  const wrong = await runToolContract(searchItems, { type, chamber: 'BR' });
+  expect(wrong.structuredContent).toMatchObject({ error: { data: { reason: 'invalid_filter' } } });
+  expect(request).not.toHaveBeenCalled();
+  const result = await runToolContract(searchItems, { type, period });
+  expect(result.structuredContent).toMatchObject({
+    filters: { type, types: [type], chambers: ['NR'] },
+    items: [{ id, citation, subtype: code, type, title: 'Titel' }],
+    source: { attribution: `Parlament Österreich, ${terms}` },
+  });
+  expect(contentText(result)).toContain(terms);
+  expect(contentText(result)).toContain(citation);
+});
+
 it('requires explicit report scope and keeps CC BY attribution on the default corpus', async () => {
   const request = stubParliament((url, init) => {
     if (url.pathname === '/robots.txt') return robots();
     expect(JSON.parse(String(init?.body)).VHG).not.toEqual(expect.arrayContaining(['III']));
+    expect(JSON.parse(String(init?.body)).VHG).not.toContain('RVS');
     return index([]);
   });
   const subsetWithoutType = await runToolContract(searchItems, { subtype: 'BRH' });
@@ -157,6 +221,8 @@ it('requires explicit report scope and keeps CC BY attribution on the default co
     error: { data: { reason: 'invalid_filter' } },
   });
   expect(contentText(subsetWithoutType)).toContain('Use atparl_list_reference');
+  const treaty = await runToolContract(searchItems, { subtype: 'RVS' });
+  expect(treaty.structuredContent).toMatchObject({ error: { data: { reason: 'invalid_filter' } } });
   expect(request).not.toHaveBeenCalled();
   const result = await runToolContract(searchItems, { chamber: 'NR' });
   expect(result.structuredContent).toMatchObject({
@@ -169,6 +235,7 @@ it('requires explicit report scope and keeps CC BY attribution on the default co
         'committee_report',
         'resolution',
         'petition',
+        'citizens_initiative',
         'written_question',
       ],
     },
@@ -492,6 +559,113 @@ it('withholds a full candidate page, then returns the next page and the count pa
   expect(request.mock.calls.filter(([url]) => String(url).includes('/101'))).toHaveLength(3);
 });
 
+it('withholds question subjects even when they mention answer citations', async () => {
+  const request = stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    return index([
+      [
+        '/gegenstand/XXVIII/J/394',
+        '394/J',
+        'NR',
+        'XXVIII',
+        'J_JPR_M',
+        'J',
+        1,
+        'Private - beantwortet durch 999/AB im Text - beantwortet durch 405/AB, 410/AB (SPÖ)',
+      ],
+    ]);
+  });
+  const result = await runToolContract(searchItems, { chamber: 'NR', type: 'written_question' });
+  expect(result.structuredContent).toMatchObject({ items: [{ title: null, id: 'XXVIII/J/394' }] });
+  expect(JSON.stringify(result)).not.toMatch(/Private|999\/AB/);
+  expect(request).toHaveBeenCalledTimes(2);
+  expect(result.structuredContent).toMatchObject({
+    items: [{ question: { outcome: 'answered', deadline: null, answers: ['405/AB', '410/AB'] } }],
+  });
+  expect(contentText(result)).toContain('405/AB');
+  expect(contentText(result)).toContain('410/AB');
+});
+
+it('recognizes only complete written-question index endings', async () => {
+  const suffixes = [
+    ' - Frist für die Beantwortung 23.02.2027',
+    ' - Dringliche Anfrage',
+    ' (zurückgezogen)',
+    ' - Anfrage wurde nicht beantwortet',
+    ' - beantwortet durch 26/ABPR',
+    ' - Frist für die Beantwortung 31.02.2027',
+    ' - beantwortet durch 100/AB, Private',
+    ' - Dringliche Anfrage im Text',
+    ' - beantwortet durch 100/J',
+    '',
+  ];
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    return index(
+      suffixes.map((suffix, i) => [
+        `/gegenstand/XXVIII/J/${i + 1}`,
+        `${i + 1}/J`,
+        'NR',
+        'XXVIII',
+        'J_JPR_M',
+        'J',
+        i + 1,
+        `Private${suffix} (SPÖ, ÖVP)`,
+      ]),
+    );
+  });
+  const result = await runToolContract(searchItems, { chamber: 'NR', type: 'written_question' });
+  expect(result.structuredContent).toMatchObject({
+    items: [
+      { question: { outcome: 'open', deadline: '2027-02-23', answers: [] } },
+      { question: { outcome: 'urgent', deadline: null, answers: [] } },
+      { question: { outcome: 'withdrawn', deadline: null, answers: [] } },
+      { question: { outcome: 'not_answered', deadline: null, answers: [] } },
+      { question: { outcome: 'answered', deadline: null, answers: ['26/ABPR'] } },
+      ...Array.from({ length: 5 }, () => ({ question: null })),
+    ],
+  });
+  expect(contentText(result)).toContain('2027-02-23');
+  expect(contentText(result)).toContain('question: null');
+  expect(JSON.stringify(result)).not.toMatch(/Private|100\/AB/);
+});
+
+it('preserves Bundesrat answer years, addenda and oral-only index markers', async () => {
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    return index(
+      [
+        'beantwortet durch 4010/AB-BR/2024',
+        'beantwortet durch 3897/ABPR-BR/2024',
+        'beantwortet durch 2691/AB-BR',
+        'beantwortet durch 2166/AB-BR/2005 und Zu 2166/AB-BR/2005, Zu 2166/AB-BR/2006',
+        'mündlich beantwortet',
+      ].map((suffix, i) => [
+        `/gegenstand/BR/J-BR/${i + 1}`,
+        `${i + 1}/J-BR/2024`,
+        'BR',
+        'XXVII',
+        'J_JPR_M-BR',
+        'J-BR',
+        i + 1,
+        `Private - ${suffix} (SPÖ)`,
+      ]),
+    );
+  });
+  const result = await runToolContract(searchItems, { chamber: 'BR', type: 'written_question' });
+  expect(result.structuredContent).toMatchObject({
+    items: [
+      { question: { answers: ['4010/AB-BR/2024'] } },
+      { question: { answers: ['3897/ABPR-BR/2024'] } },
+      { question: { answers: ['2691/AB-BR'] } },
+      { question: { answers: ['2166/AB-BR/2005 und Zu 2166/AB-BR/2005', 'Zu 2166/AB-BR/2006'] } },
+      { question: { outcome: 'answered_orally', answers: [] } },
+    ],
+  });
+  expect(contentText(result)).toContain('3897/ABPR-BR/2024');
+  expect(JSON.stringify(result)).not.toContain('Private');
+});
+
 it('merges disjoint chamber and question scopes across an upstream continuation', async () => {
   const hiddenTitle = 'Unlicensed subject';
   const question = [
@@ -573,7 +747,7 @@ it('probes counts before title matching and folds German text across the complet
   const request = stubParliament((url, init) => {
     if (url.pathname === '/robots.txt') return robots();
     const selector = JSON.parse(String(init?.body));
-    expect(selector.VHG).toEqual(['RV', 'ANTR', 'AUB', 'BNR', 'PET']);
+    expect(selector.VHG).toEqual(['RV', 'ANTR', 'AUB', 'BNR', 'PET', 'BI']);
     expect(selector.GP_CODE).toBeUndefined();
     expect(selector.DATUM_VON).toEqual(['', '2026-07-01']);
     expect(selector.STATUS).toEqual(['2', '5']);
@@ -638,6 +812,63 @@ it('echoes an empty dated scope and explains case-sensitive term selection', asy
     notices: expect.arrayContaining([expect.stringContaining('exact, case-sensitive')]),
   });
   expect(contentText(result)).toContain('exact, case-sensitive');
+});
+
+it('prefers exact source spelling and passes ambiguous or spaced forms unchanged', () => {
+  const terms = ['Forderung', 'Förderung'];
+  expect(resolveTerm('Förderung', terms)).toBe('Förderung');
+  expect(resolveTerm('FORDERUNG', terms)).toBe('FORDERUNG');
+  expect(resolveTerm(' Forderung ', terms)).toBe(' Forderung ');
+});
+
+it('resolves each vocabulary independently before sending and echoing search terms', async () => {
+  stubParliament((url, init) => {
+    if (url.pathname === '/robots.txt') return robots();
+    expect(JSON.parse(String(init?.body))).toMatchObject({
+      SW: ['Bundesverfassung'],
+      EUROVOC: ['Föderalismus'],
+    });
+    return index([bill(1, 1)]);
+  });
+  for (const page of [1, 2]) {
+    const result = await runToolContract(searchItems, {
+      type: 'government_bill',
+      keyword: 'BUNDESVERFASSUNG',
+      eurovoc: 'foderalismus',
+      page,
+    });
+    expect(result.structuredContent).toMatchObject({
+      count: 1,
+      filters: { keyword: 'Bundesverfassung', eurovoc: 'Föderalismus' },
+      notices: page === 1 ? [] : [expect.stringContaining('beyond the end')],
+    });
+    expect(contentText(result)).toContain('Föderalismus');
+  }
+});
+
+it('distinguishes unknown values from scoped misses without switching fields', async () => {
+  stubParliament((url) => (url.pathname === '/robots.txt' ? robots() : index([])));
+  const result = await runToolContract(searchItems, {
+    type: 'government_bill',
+    keyword: 'Asyl',
+    eurovoc: 'Umweltschutz',
+  });
+  expect(result.structuredContent).toMatchObject({
+    filters: { keyword: 'Asyl', eurovoc: 'Umweltschutz' },
+    notices: [
+      expect.any(String),
+      expect.stringContaining('keywords: Asylrecht'),
+      expect.stringContaining('eurovoc: Umwelt'),
+    ],
+  });
+  expect(contentText(result)).toContain('keywords: Umweltschutz');
+  const listed = await runToolContract(searchItems, {
+    type: 'government_bill',
+    keyword: 'Asylrecht',
+    eurovoc: '\u0301',
+  });
+  expect(contentText(listed)).toContain('term is listed');
+  expect(contentText(listed)).not.toContain('Abfall');
 });
 
 it('includes entries on a same-day range and echoes the original date', async () => {

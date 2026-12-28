@@ -5,7 +5,6 @@ import { blankAsUnset } from '../blank-as-unset.js';
 import {
   beyondEndNotice,
   exclusiveDateEnd,
-  fold,
   isoDate,
   textOf,
   uppercaseIdentifier,
@@ -19,11 +18,13 @@ import {
   clubAlias,
   clubs,
   itemTypes,
+  itemVocabularies,
   periodCode,
   periods,
   statusesAndPhases,
   topics,
 } from '../reference-data.js';
+import { searchMatcher } from '../search-text.js';
 import { type FilterRow, getSource } from '../source.js';
 import {
   type Chamber,
@@ -33,18 +34,22 @@ import {
   reportCitationMatchesPath,
   safeCitation,
 } from './item-identity.js';
-import { reportAttribution } from './report-attribution.js';
+import { resolveTerm, termNotice } from './item-terms.js';
+import { indexedQuestion, questionIndex } from './question-index.js';
 import { parseRollCallTally, rollCallTally } from './roll-call.js';
+import { usesWebsiteTerms, websiteAttribution } from './website-attribution.js';
 
 const positiveNumber = z.number().int().positive();
 const exactTerm = z.string().min(1);
 const itemFamily = z.enum([
   'government_bill',
+  'treaty',
   'motion',
   'committee_report',
   'report',
   'resolution',
   'petition',
+  'citizens_initiative',
   'written_question',
 ]);
 export const itemSearchInput = z.strictObject({
@@ -52,7 +57,7 @@ export const itemSearchInput = z.strictObject({
     'NR for Nationalrat or BR for Bundesrat. Omit for both.',
   ),
   type: blankAsUnset(itemFamily).describe(
-    'Item family from atparl_list_reference with topic item_types. Select report explicitly to search report metadata.',
+    'Item family from atparl_list_reference with topic item_types. Select report or treaty explicitly to search that family under Parliament’s website terms.',
   ),
   subtype: blankAsUnset(z.string().trim().min(1)).describe(
     'Item subtype code from atparl_list_reference with topic item_types. Case-insensitive.',
@@ -85,9 +90,11 @@ export const itemSearchInput = z.strictObject({
   topic: blankAsUnset(exactTerm).describe(
     'Exact German topic from atparl_list_reference with topic topics.',
   ),
-  keyword: blankAsUnset(exactTerm).describe('Exact, case-sensitive keyword from a result.'),
+  keyword: blankAsUnset(exactTerm).describe(
+    'German keyword from atparl_list_reference topic keywords. Unique matches ignore case and accents. Other values pass through unchanged.',
+  ),
   eurovoc: blankAsUnset(exactTerm).describe(
-    'Exact, case-sensitive German EuroVoc term from a result.',
+    'German EuroVoc term from atparl_list_reference topic eurovoc. Unique matches ignore case and accents. Other values pass through unchanged.',
   ),
   club: blankAsUnset(z.string().trim().min(1)).describe(
     'Club short name or unambiguous period-specific club letter from atparl_list_reference with topic clubs.',
@@ -101,7 +108,7 @@ export const itemSearchInput = z.strictObject({
   number_from: positiveNumber.optional().describe('Inclusive lower bound on item number.'),
   number_to: positiveNumber.optional().describe('Inclusive upper bound on item number.'),
   title_contains: blankAsUnset(z.string().trim().min(1)).describe(
-    'Case- and accent-insensitive title substring. Excludes written questions.',
+    'Title phrase ignoring case, accents, repeated spaces and typographic dash and quote variants. Punctuation alone matches literally. Excludes written questions.',
   ),
   page: positiveNumber.default(1).describe('One-based result page.'),
   limit: positiveNumber
@@ -122,6 +129,7 @@ const searchRow = z
     subtype: z.string().describe('Item subtype code accepted by the subtype filter.'),
     subtype_label: z.string().nullable().describe('German subtype label.'),
     title: z.string().nullable().describe('Licensed title. Null for written questions.'),
+    question: indexedQuestion,
     entry_date: z.iso.date().nullable().describe('Austrian calendar date of entry.'),
     status: z
       .object({
@@ -234,7 +242,7 @@ function scopesFor(input: SearchInput): SearchScope[] {
     const type = familyOf(entry.vhg);
     return (
       (!input.chamber || input.chamber === entry.chamber) &&
-      (input.type ? input.type === type : type !== 'report') &&
+      (input.type ? input.type === type : !usesWebsiteTerms(type)) &&
       (!input.subtype || entry.subtypes.some((subtype) => subtype.doktyp === input.subtype))
     );
   });
@@ -363,6 +371,7 @@ function rowOf(raw: FilterRow, scope: SearchScope) {
     subtype: row.DOKTYP,
     subtype_label: metadataOnly ? subtype.label : row.DOKTYP_LANG ? textOf(row.DOKTYP_LANG) : null,
     title: restricted || !row.PFAD ? null : textOf(row.PFAD),
+    ...(restricted && { question: questionIndex(row.PFAD, row.NRBR) }),
     entry_date: isoDate(row.DATUM_VON),
     status: { code: status, label: statusLabel },
     phase: row.PHASEN_BIS == null ? null : String(row.PHASEN_BIS),
@@ -448,12 +457,11 @@ async function queryPage(
   queries: ScopeQuery[],
   page: number,
   limit: number,
-  title: string | undefined,
+  title: ReturnType<typeof searchMatcher>,
   signal: AbortSignal,
 ) {
   const source = getSource();
   const start = (page - 1) * limit;
-  const titleMatches = title ? fold(title) : null;
   const pageSize = title
     ? 1
     : queries.length === 1
@@ -485,7 +493,7 @@ async function queryPage(
       .sort()
       .at(0) || null;
   const count = initial.reduce((total, { response }) => total + response.count, 0);
-  if (titleMatches !== null) {
+  if (title) {
     if (count > MAX_TITLE_CANDIDATES)
       throw validationError(
         'Title matching exceeds 7,000 candidates. Narrow by type, date or topic.',
@@ -501,7 +509,7 @@ async function queryPage(
       )
     )
       .flat()
-      .filter(({ item }) => item.title !== null && fold(item.title).includes(titleMatches))
+      .filter(({ item }) => item.title !== null && title(item.title))
       .sort(compareCandidates);
     return { count: hits.length, rows: hits.slice(start, start + limit), dataAsOf };
   }
@@ -549,9 +557,10 @@ export async function searchItemIndex(
   signal: AbortSignal,
   log?: ContextLogger,
 ): Promise<z.infer<typeof itemSearchOutput>> {
-  const input = requested.subtype
-    ? { ...requested, subtype: uppercaseIdentifier(requested.subtype) }
-    : requested;
+  const input = { ...requested };
+  if (input.subtype) input.subtype = uppercaseIdentifier(input.subtype);
+  if (input.keyword) input.keyword = resolveTerm(input.keyword, itemVocabularies.keywords);
+  if (input.eurovoc) input.eurovoc = resolveTerm(input.eurovoc, itemVocabularies.eurovoc);
   const { page, limit: suppliedLimit, period: suppliedPeriod, ...filters } = input;
   if (input.date_from && input.date_to && input.date_from > input.date_to)
     invalidFilter('date_from must be on or before date_to.');
@@ -566,7 +575,9 @@ export async function searchItemIndex(
     invalidFilter('keyword must contain at least one non-whitespace character.');
   if (input.eurovoc !== undefined && input.eurovoc.trim() === '')
     invalidFilter('eurovoc must contain at least one non-whitespace character.');
-  if (input.title_contains !== undefined && fold(input.title_contains).trim() === '')
+  const matchesTitle =
+    input.title_contains !== undefined ? searchMatcher(input.title_contains, 'title') : undefined;
+  if (input.title_contains !== undefined && !matchesTitle)
     invalidFilter('title_contains must contain at least one searchable character.');
   const period =
     suppliedPeriod !== undefined
@@ -595,7 +606,7 @@ export async function searchItemIndex(
     scopes.map((scope) => ({ scope, dimensions: dimensionsFor(input, scope, period, club) })),
     page,
     limit,
-    input.title_contains,
+    matchesTitle,
     signal,
   );
   const visible = rows.filter(({ item }) => !policy.blocked(item.url));
@@ -615,10 +626,8 @@ export async function searchItemIndex(
   if (resolvedLimit.notice) notices.push(resolvedLimit.notice);
   if (!count) {
     notices.push('No parliamentary items matched the effective filters.');
-    if (input.keyword || input.eurovoc)
-      notices.push(
-        "Keywords and EuroVoc terms use exact, case-sensitive values. Copy them from a result's keywords or eurovoc fields.",
-      );
+    if (input.keyword) notices.push(termNotice(input.keyword, 'keywords'));
+    if (input.eurovoc) notices.push(termNotice(input.eurovoc, 'eurovoc'));
   }
   if (count && !rows.length) notices.push(beyondEndNotice);
   return {
@@ -641,8 +650,8 @@ export async function searchItemIndex(
     notices,
     source: {
       url: `${ORIGIN}/recherchieren/gegenstaende/`,
-      ...(input.type === 'report'
-        ? { ...reportAttribution, changes: 'Normalized factual report metadata.' }
+      ...(usesWebsiteTerms(input.type)
+        ? { ...websiteAttribution, changes: `Normalized factual ${input.type} metadata.` }
         : {
             attribution: 'Parlament Österreich, CC BY 4.0',
             changes: 'Normalized index fields with licensed metadata only.',

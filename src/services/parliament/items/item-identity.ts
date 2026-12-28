@@ -7,6 +7,7 @@ import type { Delistings } from '../source.js';
 
 const families = {
   RV: 'government_bill',
+  RVS: 'treaty',
   ANTR: 'motion',
   'ANTR-BR': 'motion',
   AUB: 'committee_report',
@@ -15,6 +16,7 @@ const families = {
   'III-BR': 'report',
   BNR: 'resolution',
   PET: 'petition',
+  BI: 'citizens_initiative',
   J_JPR_M: 'written_question',
   'J_JPR_M-BR': 'written_question',
 } as const;
@@ -39,7 +41,7 @@ export function familyOf(vhg: string): Family | undefined {
 
 function invalidIdentifier(): never {
   throw validationError(
-    'Supply one canonical item ID, Parliament /gegenstand/ URL, or recognized citation. Nationalrat citations require a legislative period.',
+    'Supply one canonical item ID, Parliament /gegenstand/ URL, or recognized citation. Nationalrat citations such as 2238 d.B., 1/A(E), 3000/J and III-100 d.B. require a period. Only numbered Beilagen citations accept an inline period, as in 2238 BlgNR 27. GP. Omit period for Bundesrat citations such as 11416/BR d.B.',
     { reason: 'invalid_identifier' },
   );
 }
@@ -102,16 +104,30 @@ export type ResolvedItem = {
   period: string | null;
 };
 
+/** Reader spellings apply to the shared Beilagen series only, never to upstream identifiers. */
+const nrBeilagen =
+  /^(?:(?:RV|ErläutRV|ErlRV|AB) )?([1-9]\d*) (?:d\.? ?B\.?|der Beilagen|BlgNR)(?: (\()?([IVX]+|[1-9]\d*)\.? ?GP\.?(\))?)?$/iu;
+
 export function resolveItem(selector: ItemSelector): ResolvedItem {
-  const { id, url, citation, period } = selector;
+  const { id, url, citation, period: suppliedPeriod } = selector;
   if (
     Number(Boolean(id)) + Number(Boolean(url)) + Number(Boolean(citation)) !== 1 ||
-    (period !== undefined && !citation)
+    (suppliedPeriod !== undefined && !citation)
   )
     invalidIdentifier();
   if (citation) {
+    const normalized = citation.trim().replace(/\s+/g, ' ');
+    const alias = nrBeilagen.exec(normalized);
+    if (Boolean(alias?.[2]) !== Boolean(alias?.[4])) invalidIdentifier();
+    const inline = alias?.[3];
+    if (inline && suppliedPeriod !== undefined && periodCode(inline) !== periodCode(suppliedPeriod))
+      invalidIdentifier();
+    const period = inline ?? suppliedPeriod;
+    const canonical = alias
+      ? `${alias[1]} d.B.`
+      : normalized.replace(/^([1-9]\d*) BlgBR$/iu, '$1/BR d.B.');
     const value = primaryCitation(
-      uppercaseIdentifier(citation.trim().replace(/\s+/g, ' '))
+      uppercaseIdentifier(canonical)
         .replace(/\bD\.B\b/g, 'd.B')
         .replace(/\bUND ZU\b/g, 'und Zu')
         .replace(/\bZU\b/g, 'Zu')

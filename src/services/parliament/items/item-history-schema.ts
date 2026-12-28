@@ -211,6 +211,14 @@ const itemIdentity = {
   subtype_label: nullableText.describe('German subtype label.'),
 };
 
+const writtenAnswer = z
+  .object({
+    citation: z.string().describe('Written answer citation.'),
+    date: nullableDate.describe('Date of the answering stage, null for a standalone reference.'),
+    url: nullableText.describe('Answer reference URL when available.'),
+  })
+  .describe('Written answer metadata from the question history.');
+
 const historySections = z.object({
   title: nullableText.describe('Licensed item title, when available.'),
   description: nullableText.describe('Licensed item description, when available.'),
@@ -346,14 +354,12 @@ const historySections = z.object({
         .describe('One reading or decision vote.'),
     )
     .describe('Votes identified in procedural stages.'),
-  answer: z
-    .object({
-      citation: z.string().describe('Written answer citation.'),
-      date: nullableDate.describe('Date of the answering stage.'),
-      url: nullableText.describe('Answer reference URL when available.'),
-    })
+  answer: writtenAnswer
     .nullable()
-    .describe('Answer metadata from an explicit written-question history link.'),
+    .describe('First recorded written answer, or null. Oral replies appear only in stages.'),
+  answers: z
+    .array(writtenAnswer)
+    .describe('Distinct written answers in stage order, followed by reference-only answers.'),
 });
 
 const detailSchema = z.object({ ...itemIdentity, ...historySections.shape });

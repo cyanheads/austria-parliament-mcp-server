@@ -7,6 +7,31 @@ import { contentText, filterEnvelope, origin, robots, stubParliament } from '../
 
 afterEach(() => vi.unstubAllGlobals());
 
+it.each([
+  ['keywords', 'Bundesverfassung'],
+  ['eurovoc', 'Föderalismus'],
+] as const)('provides the unscoped %s vocabulary offline', async (topic, value) => {
+  const request = stubParliament(() => {
+    throw new Error('Unexpected network request');
+  });
+  const result = await runToolContract(listReference, { topic });
+  expect(result.structuredContent).toMatchObject({
+    period: null,
+    chamber: null,
+    entries: expect.arrayContaining([{ code: value, label: value }]),
+    source: expect.stringContaining('FP_001'),
+  });
+  expect(contentText(result)).toContain(value);
+  for (const scope of [{ period: 28 }, { chamber: 'NR' as const }]) {
+    const invalid = await runToolContract(listReference, { topic, ...scope });
+    expect(invalid.structuredContent).toMatchObject({
+      error: { data: { reason: 'invalid_filter' } },
+    });
+    expect(contentText(invalid)).toContain('Only clubs and committees');
+  }
+  expect(request).not.toHaveBeenCalled();
+});
+
 it('retains the scope of the current chamber club vocabulary', async () => {
   const result = await runToolContract(listReference, {
     topic: 'clubs',
@@ -83,6 +108,26 @@ it('advertises the additional Nationalrat resolution subtypes with their verifie
   expect(contentText(result)).toContain('BSESMP');
   expect(contentText(result)).toContain('Beschluss Immunität');
   expect(contentText(result)).toContain('Beschluss Wahlen');
+});
+
+it('advertises treaty and initiative routes with separate treaty credit', async () => {
+  const result = await runToolContract(listReference, { topic: 'item_types' });
+  const { entries } = listReference.output.parse(result.structuredContent);
+  expect(entries.find(({ code }) => code === 'RVS')).toMatchObject({
+    family: 'treaty',
+    vhg: 'RVS',
+    path_type: 'I',
+    citation_suffix: 'd.B.',
+    source: { attribution: 'Parlament Österreich, website terms' },
+  });
+  expect(entries.find(({ code }) => code === 'BI')).toMatchObject({
+    family: 'citizens_initiative',
+    vhg: 'BI',
+    path_type: 'BI',
+    citation_suffix: 'BI',
+  });
+  expect(contentText(result)).toContain('Staatsvertrag');
+  expect(contentText(result)).toContain('Bürgerinitiative');
 });
 
 it('advertises the report subtypes for the chamber-specific filter and history routes', async () => {
