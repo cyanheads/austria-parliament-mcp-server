@@ -1,6 +1,6 @@
 # austria-parliament-mcp-server - Directory Structure
 
-Generated on: 2026-12-25 08:11:04
+Generated on: 2026-12-28 02:53:06
 
 ```text
 austria-parliament-mcp-server/
@@ -134,7 +134,6 @@ austria-parliament-mcp-server/
 │   ├── lint-mcp.ts
 │   ├── lint-packaging.ts
 │   ├── list-skills.ts
-│   ├── prune-musl-packages.ts
 │   ├── release-github.ts
 │   └── tree.ts
 ├── skills/
@@ -153,11 +152,13 @@ austria-parliament-mcp-server/
 │   │           ├── list-reference.tool.ts
 │   │           ├── search-items.tool.ts
 │   │           ├── search-members.tool.ts
+│   │           ├── search-schedule.tool.ts
 │   │           └── search-sittings.tool.ts
 │   ├── services/
 │   │   └── parliament/
 │   │       ├── data/
 │   │       │   ├── clubs.json
+│   │       │   ├── item-terms.json
 │   │       │   ├── item-types.json
 │   │       │   ├── member-clubs.json
 │   │       │   ├── member-dimensions.json
@@ -170,10 +171,15 @@ austria-parliament-mcp-server/
 │   │       │   ├── item-history.ts
 │   │       │   ├── item-identity.ts
 │   │       │   ├── item-search.ts
+│   │       │   ├── item-terms.ts
 │   │       │   ├── item-votes.ts
-│   │       │   ├── report-attribution.ts
-│   │       │   └── roll-call.ts
+│   │       │   ├── question-history.ts
+│   │       │   ├── question-index.ts
+│   │       │   ├── roll-call.ts
+│   │       │   ├── website-attribution.ts
+│   │       │   └── written-answer-citation.ts
 │   │       ├── members/
+│   │       │   ├── committee-memberships.ts
 │   │       │   ├── get-member-record.ts
 │   │       │   ├── member-schemas.ts
 │   │       │   ├── member-speeches.ts
@@ -182,14 +188,17 @@ austria-parliament-mcp-server/
 │   │       │   ├── document-markdown.ts
 │   │       │   ├── document-path.ts
 │   │       │   ├── document-table.ts
+│   │       │   ├── schedule.ts
 │   │       │   ├── sitting-path.ts
 │   │       │   └── sitting-record.ts
 │   │       ├── blank-as-unset.ts
+│   │       ├── committee-index.ts
 │   │       ├── common.ts
 │   │       ├── page-limit.ts
 │   │       ├── parliament-origin.ts
 │   │       ├── reference-data.ts
 │   │       ├── restricted-record.ts
+│   │       ├── search-text.ts
 │   │       ├── source.ts
 │   │       └── transport.ts
 │   └── index.ts
@@ -202,11 +211,13 @@ austria-parliament-mcp-server/
 │   │   ├── item-identity.test.ts
 │   │   └── search-items.test.ts
 │   ├── members/
+│   │   ├── committees.test.ts
 │   │   ├── get-member.test.ts
 │   │   └── search-members.test.ts
 │   ├── proceedings/
 │   │   ├── get-document.test.ts
 │   │   ├── get-sitting.test.ts
+│   │   ├── search-schedule.test.ts
 │   │   └── search-sittings.test.ts
 │   ├── reference/
 │   │   └── list-reference.test.ts

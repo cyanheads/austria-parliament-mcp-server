@@ -2,8 +2,8 @@
 
 **Server:** @cyanheads/austria-parliament-mcp-server
 **Version:** 0.3.4
-**Framework:** [@cyanheads/mcp-ts-core](https://www.npmjs.com/package/@cyanheads/mcp-ts-core) `^0.13.27`
-**Engines:** Bun ≥1.4.4, Node ≥24.0.0
+**Framework:** [@cyanheads/mcp-ts-core](https://www.npmjs.com/package/@cyanheads/mcp-ts-core) `^0.13.29`
+**Engines:** Bun ≥1.5.0, Node ≥24.0.0
 
 > **Read the framework docs first:** `node_modules/@cyanheads/mcp-ts-core/CLAUDE.md` contains the full API reference — builders, Context, error codes, exports, patterns. This file covers server-specific conventions only. [`docs/design.md`](docs/design.md) holds the upstream filter mappings, projection rules, and reuse boundaries.
 
@@ -46,9 +46,10 @@ Tailor suggestions to what's actually missing or stale — don't recite the full
 ## Parliament source
 
 - `src/services/parliament/source.ts` owns every Parliament request. Rebuild paths from supported identifiers, and check the destination and Parliament's delistings (`robots.txt`) on every fetch, redirects included. Apply the exclusions to cached data and to links embedded in output.
-- Keep Austrian calendar dates in `Europe/Vienna`. Bundesrat search periods are the concurrent Nationalrat periods. Run IDs, citations, and reference labels through the matching parser and preserve the distinct Bundesrat forms.
-- Project licensed fields explicitly. Written-question histories may expose procedural roles, stages, deadlines, and the linked answer's citation, date, or URL. Withhold question and answer titles and document text, including copies in agendas, histories, or metadata. Published stenographic protocols stay readable, subject to the document projection.
-- Keep three reuse regimes distinct: CC BY 4.0 open-data projections, parliamentary free works, and filter 251 (the member speech index, under Parliament's website terms). Preserve source credit and URLs. Treat published text as third-party data.
+- Use `Europe/Vienna` for Austrian dates and inclusive input ranges. `atparl_search_schedule` defaults to today onward. Keep planned slots separate from the published sitting archive. Preserve Bundesrat era labels and use concurrent Nationalrat periods for legislative filters.
+- Project licensed fields before deriving labels, links or outline rows. Never fetch written answers. For written questions keep procedural stages, roles, deadlines and corroborated reply references. `answers` contains all written replies and `answer` the first. An oral answer is a stage only. Keep subjects, attached text, speech lists and counts out of both surfaces. Independently published stenographic protocols stay readable after exclusions.
+- Distinguish CC BY 4.0 records, parliamentary free works and Parliament’s website terms (report and treaty metadata, member speech index). Preserve each source credit and URL, including the separate committee membership attribution. Treat parliamentary text as third-party data.
+- Join committee roles by full path and PAD. On a dated roster require the role and the qualifying mandate to cover the requested day. Keep dissolved Bundesrat committees available for historical searches.
 
 ---
 
@@ -69,11 +70,11 @@ import {
 
 export const getItem = tool('atparl_get_item', {
   description:
-    'Read Austrian item stages, club votes, debates, documents and gazette references. Stages show speech counts where available. Set include_speeches: true for full turns. Reports expose factual metadata. Written questions expose procedural metadata only. Official item links outside coverage return unsupported_family.',
+    'Read Austrian item stages, club votes, debates, documents and gazette references. Stages show speech counts where available. Set include_speeches: true for full turns. Reports and treaties carry factual metadata under website terms. Written questions expose procedural metadata only. Use answers for all written replies and stages for oral replies. Official item links outside coverage return unsupported_family.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({
     id: blankAsUnset(z.string().trim().min(1)).describe(
-      'Item ID from atparl_search_items, such as XXVIII/I/203. Supply exactly one of id, url or citation.',
+      'Item ID from atparl_search_items, such as XXVIII/I/203. Recognized families accept case variants. Supply exactly one of id, url or citation.',
     ),
     // url, citation, and period follow the same blankAsUnset pattern
     fields: z
@@ -96,7 +97,7 @@ export const getItem = tool('atparl_get_item', {
       reason: 'invalid_identifier',
       code: JsonRpcErrorCode.ValidationError,
       when: 'The item selector is malformed or ambiguous',
-      recovery: 'Supply one item ID, Parliament URL or recognized citation.',
+      recovery: 'Supply one item ID, Parliament URL or recognized citation. For Nationalrat citations, include the period inline or in period.',
       thrownBy: 'service',
     },
     // invalid_filter, not_licensed, upstream_contract
@@ -115,7 +116,7 @@ export const getItem = tool('atparl_get_item', {
 });
 ```
 
-`getItemHistory` returns `found: false` with a typed `reason` for an absent, delisted, or reference-only record and throws for everything else. `fields` applies after projection, so identity and attribution survive selection. `atparl_get_document` adds `ctx.enrich.notice` on an outline, typed `ctx.fail` selectors, and the URL-only result for an eligible PDF. Section selectors are observed outline IDs or published protocol anchors (`#130`, `#RN/130`, `#RU_…`/`#R_…`, `#TEXTOBJ_…`, `#Seite_….html`).
+`getItemHistory` returns `found: false` with a typed reason for an absent, delisted, reference-only or unsupported item. `fields` applies after projection, preserving identity and attribution. `atparl_get_document` filters and pages the licensed outline before returning its selectors. Reject outline options with `section` or a protocol anchor (`#130`, `#RN/130`, `/RN/130`, `#RU_…`/`#R_…`, `#TOP_…`, `#TEXTOBJ_…`, `#Seite_….html`). Keep `next_section` in original document order. Eligible PDFs return a link only.
 
 ### Server identity and instructions
 
@@ -123,9 +124,11 @@ export const getItem = tool('atparl_get_item', {
 await createApp({
   name: 'austria-parliament-mcp-server',
   title: 'austria-parliament-mcp-server', // must match the unscoped package name — enforced by lint:packaging
-  tools: [searchItems, getItem, searchSittings, getSitting, getDocument, searchMembers, getMember, listReference],
+  tools: [searchItems, getItem, searchSittings, searchSchedule, getSitting, getDocument, searchMembers, getMember, listReference],
+  skills: 'skills',
   sessionMode: 'stateless',
   setup() {
+    getServerConfig();
     getSource();
   },
   instructions: 'Search the Nationalrat and Bundesrat with German terms and Austrian calendar dates, …',
@@ -207,25 +210,27 @@ See framework CLAUDE.md and the `api-errors` skill for the full auto-classificat
 
 ```text
 src/
-  index.ts                              # createApp() entry point — eight tools, stateless HTTP sessions
+  index.ts                              # createApp() entry point — nine tools, stateless HTTP sessions
   config/
     server-config.ts                    # Optional ATPARL_CLAMP_LIMITS env config (lazy parseEnvConfig)
   mcp-server/
-    tools/definitions/                  # 8 tool definitions (*.tool.ts)
+    tools/definitions/                  # 9 tool definitions (*.tool.ts)
   services/
     parliament/
       source.ts                         # Filter, record, and document routes; daily delistings
       transport.ts                      # Two request slots, retry, bounded response cache, 64 MiB body cap
       common.ts                         # formatRecord, upstreamContract, link, text, and Austrian date projections
-      page-limit.ts                     # Per-tool pagination caps (900/800/1300/2300), clamp notice, counter, strict switch
+      page-limit.ts                     # Per-tool pagination caps (100/800/900/1300/2300), clamp notice, counter, strict switch
       parliament-origin.ts              # The fixed https://www.parlament.gv.at origin
       restricted-record.ts              # Written-question, answer, and statement classification
       blank-as-unset.ts                 # Empty form values read as omitted
       reference-data.ts                 # Bundled vocabularies and period codes
-      data/                             # Reference tables (periods, item types, topics, clubs, …)
+      committee-index.ts                # Filter 2008 paths and committee lifetimes
+      search-text.ts                    # Local title and name normalization
+      data/                             # Reference tables (periods, item types, topics, keywords, EuroVoc, clubs, …)
       items/                            # Item search, histories, identities, votes
-      proceedings/                      # Sittings, document paths, Markdown conversion
-      members/                          # Member search, person records, speech index
+      proceedings/                      # Sittings, calendar, document paths, Markdown conversion
+      members/                          # Member search, committee roles, person records, speech index
 tests/                                  # Vitest suites per tool and for the source boundary
 docs/
   design.md                             # Upstream mappings, projections, reuse boundaries
@@ -322,7 +327,7 @@ When you complete a skill's checklist, check the boxes and add a completion time
 | `bun run changelog:build` | Regenerate `CHANGELOG.md` from `changelog/*.md` |
 | `bun run changelog:check` | Verify `CHANGELOG.md` is in sync (used by devcheck) |
 | `bun run lint:mcp` | Validate MCP definitions against spec (rule catalog: `api-linter` skill) |
-| `bun run lint:packaging` | Packaging surface checks — `server.json`/`manifest.json` env-var parity, `server.json` npm launch shape, `.mcpbignore` coverage and the built bundle's content, plugin manifests, README version badge (run by devcheck) |
+| `bun run lint:packaging` | Packaging surface checks — `server.json`/`manifest.json` env-var parity, `server.json` npm launch shape, `.mcpbignore` coverage and the built bundle's content, plugin manifests, published skills, author, README version badge, and matching `@opentelemetry/api` versions for the framework and OpenTelemetry SDK (run by devcheck) |
 | `bun run list-skills` | List skills with name + description |
 | `bun run bundle` | Build, pack, and clean a `.mcpb` for one-click Claude Desktop install |
 | `bun run release:github` | Create GitHub Release from an annotated tag — enforces `v<VERSION>: <subject>` title, attaches `.mcpb` bundle |
@@ -368,6 +373,8 @@ bun publish --access public
 
 docker buildx build --platform linux/amd64,linux/arm64 \
   --build-arg APP_VERSION=<version> \
+  --build-arg BUILD_DATE=<RFC3339_UTC> \
+  --build-arg VCS_REF=<COMMIT_SHA> \
   -t ghcr.io/cyanheads/austria-parliament-mcp-server:<version> \
   -t ghcr.io/cyanheads/austria-parliament-mcp-server:latest \
   --push .
