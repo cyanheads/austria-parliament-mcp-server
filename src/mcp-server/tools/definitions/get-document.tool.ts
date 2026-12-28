@@ -2,7 +2,8 @@
 import { tool, z } from '@cyanheads/mcp-ts-core';
 import { JsonRpcErrorCode, McpError } from '@cyanheads/mcp-ts-core/errors';
 import { blankAsUnset } from '../../../services/parliament/blank-as-unset.js';
-import { formatRecord } from '../../../services/parliament/common.js';
+import { fold, formatRecord } from '../../../services/parliament/common.js';
+import { PAGE_LIMITS, resolvePageLimit } from '../../../services/parliament/page-limit.js';
 import { ORIGIN } from '../../../services/parliament/parliament-origin.js';
 import {
   DOCUMENT_MAX_BYTES,
@@ -38,7 +39,7 @@ const sectionSchema = z
 /** Read an eligible document, or return navigable section selectors for a long body. */
 export const getDocument = tool('atparl_get_document', {
   description:
-    'Read eligible Austrian parliamentary HTML documents as Markdown or confirm that a PDF exists. For long documents, choose a section from the returned outline or use a Randnummer (RN), speech (#RU_ / #R_), or stage protocol (#TEXTOBJ_ / #Seite_) anchor to read a plenary protocol section.',
+    'Read eligible Austrian parliamentary HTML documents as Markdown or confirm that a PDF exists. For long documents, filter and page the outline, then read a section by ID. Plenary protocols also accept Randnummer (RN), speech (#RU_ / #R_), and stage (#TOP_ / #TEXTOBJ_ / #Seite_) anchors.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({
     url: z
@@ -47,8 +48,25 @@ export const getDocument = tool('atparl_get_document', {
         'Official Parliament document URL or /dokument/ path from another tool. An HTML plenary protocol may include an RN anchor (such as #130), a speech anchor (such as #RU_315527 or #R_315541_3), or a stage protocol anchor (such as #TEXTOBJ_305488 or #Seite_0071.html).',
       ),
     section: blankAsUnset(z.string()).describe(
-      'Section ID from outline or next_section (such as rn-130, ru-315527, textobj-305488, seite-0071, or section-1). If url has a protocol anchor, the supplied section must match it.',
+      'Section ID from outline or next_section (such as rn-130, ru-315527, top-327316, textobj-305488, seite-0071, or section-1). If url has a protocol anchor, the supplied section must match it. Omit all outline options when reading a section.',
     ),
+    outline_contains: blankAsUnset(z.string().trim().min(1)).describe(
+      'Literal substring of the displayed outline label, ignoring case and accents. Use only without section or a protocol anchor.',
+    ),
+    outline_page: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe('One-based page of matching outline entries, default 1.'),
+    outline_limit: z
+      .number()
+      .int()
+      .positive()
+      .optional()
+      .describe(
+        'Outline entries per page, default and maximum 100. Larger requests are reduced with a notice by default.',
+      ),
   }),
   output: z.object({
     url: z.string().describe('Canonical document URL without a selector.'),
@@ -75,7 +93,24 @@ export const getDocument = tool('atparl_get_document', {
     outline: z
       .array(sectionSchema)
       .optional()
-      .describe('Ordered section selectors for a body over 40,000 bytes.'),
+      .describe('Page of ordered section selectors for a body over 40,000 bytes.'),
+    outline_count: z
+      .number()
+      .int()
+      .nonnegative()
+      .optional()
+      .describe('Number of matching outline entries before paging.'),
+    outline_next_page: z
+      .number()
+      .int()
+      .positive()
+      .nullable()
+      .optional()
+      .describe('Next outline_page with the same filter and limit, or null at the end.'),
+    has_more: z
+      .boolean()
+      .optional()
+      .describe('Whether another page of matching outline entries follows.'),
     section: sectionSchema.optional().describe('Details of the selected section.'),
     next_section: z
       .string()
@@ -85,6 +120,12 @@ export const getDocument = tool('atparl_get_document', {
   }),
   enrichment: { notice: z.string().optional().describe('How to read an outlined document.') },
   errors: [
+    {
+      reason: 'invalid_filter',
+      code: JsonRpcErrorCode.ValidationError,
+      when: 'The outline filter has no searchable text or the strict outline limit was exceeded.',
+      recovery: 'Supply a nonempty label fragment and use outline_limit of 100 or less.',
+    },
     {
       reason: 'invalid_identifier',
       code: JsonRpcErrorCode.ValidationError,
@@ -120,6 +161,23 @@ export const getDocument = tool('atparl_get_document', {
         'The protocol anchor and section ID must select the same section.',
       );
     }
+    const selected = input.section ?? anchorSection;
+    const outlineRequested =
+      input.outline_contains !== undefined ||
+      input.outline_page !== undefined ||
+      input.outline_limit !== undefined;
+    if (selected && outlineRequested)
+      throw ctx.fail(
+        'invalid_identifier',
+        'Omit outline options when reading a section or protocol anchor.',
+      );
+    const term = input.outline_contains === undefined ? undefined : fold(input.outline_contains);
+    if (term === '') throw ctx.fail('invalid_filter', 'The outline filter has no searchable text.');
+    const { limit, notice } = resolvePageLimit(
+      'atparl_get_document',
+      input.outline_limit ?? PAGE_LIMITS.atparl_get_document,
+      ctx.log,
+    );
     const url = ORIGIN + path;
     const source = {
       url,
@@ -146,9 +204,13 @@ export const getDocument = tool('atparl_get_document', {
     const markdown = blocks.map(({ text }) => text).join('\n\n');
     const size_bytes = markdownSize(markdown);
     const markdownSource = { url, credit: `${source.credit} (converted to Markdown)` };
-    const selected = input.section ?? anchorSection;
-    if (!selected && size_bytes <= DOCUMENT_MAX_BYTES)
+    if (!selected && size_bytes <= DOCUMENT_MAX_BYTES) {
+      if (outlineRequested)
+        ctx.enrich.notice(
+          'Outline options were ignored because the full document fits in this response.',
+        );
       return { url, source: markdownSource, found: true, markdown, size_bytes };
+    }
     if (selected) {
       const match = selectDocumentSection(blocks, url, selected);
       if (!match) throw ctx.fail('unknown_section');
@@ -164,15 +226,28 @@ export const getDocument = tool('atparl_get_document', {
       };
     }
     const sections = documentSections(blocks, url);
-    ctx.enrich.notice(
-      `The Markdown body exceeds ${DOCUMENT_MAX_BYTES} UTF-8 bytes. Use a section ID from the outline to read it in parts.`,
-    );
+    const matches = term ? sections.filter(({ label }) => fold(label).includes(term)) : sections;
+    const page = input.outline_page ?? 1;
+    const offset = (page - 1) * limit;
+    const next = offset + limit < matches.length ? page + 1 : null;
+    const guidance = !matches.length
+      ? 'No outline labels match. Omit outline_contains to browse the full outline.'
+      : offset >= matches.length
+        ? 'This outline page is beyond the end of the matches. Start at outline_page 1.'
+        : `The Markdown body exceeds ${DOCUMENT_MAX_BYTES} UTF-8 bytes. Use a section ID from the outline to read it in parts. Omit outline options for that read.`;
+    const continuation = next
+      ? ` To continue the outline, set outline_page to ${next} and outline_limit to ${limit} with the same filter.`
+      : '';
+    ctx.enrich.notice(`${notice ? `${notice} ` : ''}${guidance}${continuation}`);
     return {
       url,
       source,
       found: true,
       size_bytes,
-      outline: sections.map(({ markdown: _, ...entry }) => entry),
+      outline_count: matches.length,
+      outline_next_page: next,
+      has_more: next !== null,
+      outline: matches.slice(offset, offset + limit).map(({ markdown: _, ...entry }) => entry),
     };
   },
   format: formatRecord,

@@ -2,6 +2,7 @@
 import { JsonRpcErrorCode } from '@cyanheads/mcp-ts-core/errors';
 import { runToolContract } from '@cyanheads/mcp-ts-core/testing';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { expectStrictLimitRejection } from '../helpers/page-limit.js';
 import { contentText, origin, robots, stubParliament } from '../source/fixtures.js';
 
 let getDocument: typeof import('@/mcp-server/tools/definitions/get-document.tool.js').getDocument;
@@ -19,6 +20,26 @@ function html(body: string) {
     headers: { 'Content-Type': 'text/html; charset=utf-8' },
   });
 }
+
+it.each(['A_-_09_00_00_004.html', 'B_-_09_06_42_00805204.html', 'C_-_09_06_45_00808548.html'])(
+  'reads the sitting speech file %s only for a plenary sitting',
+  async (filename) => {
+    const url = `/dokument/XXVIII/NRSITZ/32/${filename}`;
+    const request = stubParliament((target) => {
+      if (target.pathname === '/robots.txt') return robots();
+      expect(target.pathname).toBe(url);
+      return html('<p>Rede.</p>');
+    });
+    const forbidden = await runToolContract(getDocument, { url: url.replace('/NRSITZ/', '/I/') });
+    expect(forbidden.structuredContent).toMatchObject({
+      error: { data: { reason: 'not_licensed' } },
+    });
+    expect(request).not.toHaveBeenCalled();
+    const result = await runToolContract(getDocument, { url });
+    expect(result.structuredContent).toMatchObject({ url: origin + url, markdown: 'Rede.' });
+    expect(contentText(result)).toContain('Rede.');
+  },
+);
 
 it('preserves a whole speech and its line breaks while removing restricted or active markup', async () => {
   const allowed = '/person/501';
@@ -117,6 +138,188 @@ it('keeps oversized headerless table rows and their positions together in one se
   const markdown = `- Column 1 (rows 1–2): Erster Wert · Column 2: ${large}\n- Columns 2–1001: Zweiter Wert`;
   expect(section.structuredContent).toMatchObject({ markdown, next_section: 'rn-130' });
   expect(contentText(section)).toContain(markdown);
+});
+
+it('filters before paging with stable section IDs and unfiltered next_section', async () => {
+  const body = Array.from(
+    { length: 511 },
+    (_, i) =>
+      `<p class="randnummer" id="${i + 1}" title="${i % 2 ? 'Rede: Müller' : 'Bericht'}"></p><p>${'Text '.repeat(20)}</p>`,
+  ).join('');
+  stubParliament((url) => (url.pathname === '/robots.txt' ? robots() : html(body)));
+  const first = await runToolContract(getDocument, { url: protocol });
+  expect(first.structuredContent).toMatchObject({
+    outline_count: 511,
+    outline_next_page: 2,
+    has_more: true,
+  });
+  expect(first.structuredContent).toHaveProperty('outline.length', 100);
+  expect(contentText(first)).toContain('outline_page');
+  expect(contentText(first)).toContain('outline_limit');
+  const args = { url: protocol, outline_contains: ': MULLER', outline_limit: 1 };
+  const second = await runToolContract(getDocument, { ...args, outline_page: 2 });
+  expect(second.structuredContent).toMatchObject({
+    outline_count: 255,
+    outline_next_page: 3,
+    outline: [{ id: 'rn-4', rn: '4', label: 'RN/4 Rede: Müller' }],
+  });
+  expect(contentText(second)).toContain('outline_count: 255');
+  expect(contentText(second)).toContain('rn-4');
+  const selected = await runToolContract(getDocument, { url: protocol, section: 'rn-4' });
+  expect(selected.structuredContent).toMatchObject({
+    section: { id: 'rn-4' },
+    next_section: 'rn-5',
+  });
+  const last = await runToolContract(getDocument, { ...args, outline_page: 255 });
+  expect(last.structuredContent).toMatchObject({
+    outline: [{ id: 'rn-510' }],
+    outline_next_page: null,
+  });
+  const past = await runToolContract(getDocument, { ...args, outline_page: 256 });
+  expect(past.structuredContent).toMatchObject({
+    outline: [],
+    outline_count: 255,
+    outline_next_page: null,
+  });
+  expect(contentText(past)).toContain('beyond the end');
+  const none = await runToolContract(getDocument, { url: protocol, outline_contains: 'Missing' });
+  expect(none.structuredContent).toMatchObject({
+    outline: [],
+    outline_count: 0,
+    outline_next_page: null,
+    has_more: false,
+  });
+  expect(contentText(none)).toContain('No outline');
+  const clamped = await runToolContract(getDocument, { url: protocol, outline_limit: 101 });
+  expect(clamped.structuredContent).toHaveProperty('outline.length', 100);
+  expect(contentText(clamped)).toContain('clamped to 100');
+  expect(contentText(clamped)).toContain('outline_page');
+  await expectStrictLimitRejection(
+    async () => (await import('@/mcp-server/tools/definitions/get-document.tool.js')).getDocument,
+    { url: protocol, outline_limit: 101 },
+    100,
+  );
+});
+
+it('ignores outline inputs on short text but rejects them alongside selectors pre-network', async () => {
+  const request = stubParliament((url) =>
+    url.pathname === '/robots.txt' ? robots() : html('<p>Kurz</p>'),
+  );
+  for (const selector of [
+    { section: 'rn-1' },
+    ...['#1', '/RN/1', '#RU_1', '#R_1_2', '#TEXTOBJ_2', '#Seite_03.html', '#TOP_4'].map(
+      (anchor) => ({ url: protocol + anchor }),
+    ),
+  ]) {
+    for (const option of [
+      { outline_page: 1 },
+      { outline_limit: 100 },
+      { outline_contains: 'Rede' },
+    ]) {
+      const r = await runToolContract(getDocument, { url: protocol, ...selector, ...option });
+      expect(r.structuredContent).toMatchObject({
+        error: { data: { reason: 'invalid_identifier' } },
+      });
+      expect(contentText(r)).toContain('selector');
+    }
+  }
+  expect(request).not.toHaveBeenCalled();
+  const r = await runToolContract(getDocument, { url: protocol, outline_contains: 'Rede' });
+  expect(r.structuredContent).toMatchObject({ markdown: 'Kurz' });
+  expect(contentText(r)).toContain('ignored');
+});
+
+it.each([
+  'Dringliche Anfrage',
+  'Dringliche Anfragen',
+  '<a href="/gegenstand/XXVII/J/11286">Hidden subject</a>',
+])('keeps navigation past a withheld heading (%s)', async (label) => {
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : html(
+          `<p>Vorher</p><p class="ZM"><a name="TOP_270266"><span style="display:none">15.00.51</span></a>${label}</p><p>Hidden subject (11286/J)</p><p>Debatte beginnt.</p>`,
+        ),
+  );
+  const r = await runToolContract(getDocument, { url: `${protocol}#TOP_270266` });
+  expect(r.structuredContent).toMatchObject({
+    markdown: 'Debatte beginnt.',
+    section: { id: 'top-270266' },
+  });
+  expect(contentText(r)).not.toContain('Hidden subject');
+});
+
+it.each([
+  'Die Dringliche Anfrage hat folgenden Wortlaut:',
+  'Die schriftlich eingebrachte Anfrage, <a href="/PAKT/VHG/XXVII/M/M_00179/index.shtml">179/M</a>, hat folgenden Wortlaut:',
+  'Die schriftlich eingebrachte Anfrage,174/M, hat folgenden Wortlaut:',
+  'Die schriftliche Anfrage hat folgenden Wortlaut:',
+  'Die Anfragebeantwortung hat folgenden Wortlaut:',
+])('withholds the whole quoted document across protocol pages (%s)', async (marker) => {
+  const body = `<div><p>Vorher</p><p class="ZM"><a name="TOP_42"></a>Dringliche Anfrage</p>
+    <p>Zur Verlesung.</p><p><i>${marker}</i></p><p><i>PrivateBodyStart</i></p></div>
+    <div><a name="Seite_0159.html"></a><hr><p><i>PrivateBodyMiddle</i></p>
+    <table><tr><td>PrivateTable</td></tr></table><ol><li>PrivateList</li></ol>
+    <p><i>PrivateBodyEnd</i></p><p class="ZM">*****</p>
+    <p>Präsident: Zur Geschäftsordnung.</p><p class="RB"><a name="RU_7">15.01</a></p><p><a name="R_7_1">Abgeordnete Muster:</a> Rede danach.</p></div>`;
+  stubParliament((url) => (url.pathname === '/robots.txt' ? robots() : html(body)));
+  for (const input of [
+    { url: protocol },
+    { url: `${protocol}#TOP_42` },
+    { url: protocol, section: 'top-42' },
+    { url: `${protocol}#Seite_0159.html` },
+    { url: protocol, section: 'section-1' },
+  ]) {
+    const result = await runToolContract(getDocument, input);
+    expect(result.structuredContent).toMatchObject({
+      found: true,
+      markdown: expect.stringContaining('Zur Geschäftsordnung.'),
+    });
+    expect(contentText(result)).toContain('Zur Geschäftsordnung.');
+    expect(JSON.stringify(result)).not.toMatch(/Private|179\/M|folgenden Wortlaut/);
+  }
+  const next = await runToolContract(getDocument, { url: `${protocol}#RU_7` });
+  expect(contentText(next)).toContain('Rede danach.');
+});
+
+it('stops a quotation at an unnumbered chair turn or a new speech and preserves unrelated wording', async () => {
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : html(`
+    <p><i>Die schriftlich eingebrachte Anfrage hat folgenden Wortlaut:</i></p>
+    <p><i>PrivateBody</i></p><p><strong>Präsident Dr. </strong>Vorsitz: Weiter.</p>
+    <p>Der Wortlaut der Anfrage ist unter folgendem Link abrufbar:</p><p>Vortrag.</p>
+    <p>Der Antrag hat folgenden Gesamtwortlaut:</p><p>Beschluss.</p>
+    <p>Die Dringliche Anfrage hat folgenden Wortlaut:</p><p>PrivateTail</p>
+    <p class="randnummer" id="101" title="Rednerin"></p><p>Zusatzfrage.</p>`),
+  );
+  const result = await runToolContract(getDocument, { url: protocol });
+  for (const expected of ['Weiter.', 'Vortrag.', 'Beschluss.', 'Zusatzfrage.'])
+    expect(contentText(result)).toContain(expected);
+  expect(JSON.stringify(result)).not.toContain('Private');
+});
+
+it('reads agenda TOP anchors without adding a section boundary', async () => {
+  stubParliament((url) =>
+    url.pathname === '/robots.txt'
+      ? robots()
+      : html(
+          '<p>Vorher</p><a name="TOP_327316"></a><p>Debatte beginnt.</p><p class="randnummer" id="5">RN/5</p>',
+        ),
+  );
+  for (const input of [
+    { url: `${protocol}#TOP_327316` },
+    { url: protocol, section: 'top-327316' },
+  ]) {
+    const r = await runToolContract(getDocument, input);
+    expect(r.structuredContent).toMatchObject({
+      section: { id: 'top-327316', url: `${origin}${protocol}#TOP_327316` },
+      markdown: 'Debatte beginnt.',
+      next_section: 'rn-5',
+    });
+    expect(contentText(r)).not.toContain('Vorher');
+  }
 });
 
 it('returns a multi-RN outline and resolves later sections by ID, path suffix, or fragment', async () => {
@@ -254,6 +457,28 @@ it('keeps an oversized RN heading, emphasized link, and code fence intact in sel
     expect(contentText(selected)).toContain(id);
     expect(contentText(overview)).toContain(id);
   }
+});
+
+it('reads initiative HTML and returns a reference for PDF-only initiatives', async () => {
+  const pdf = '/dokument/XXVIII/BI/13/imfname_1657953.pdf';
+  const page = '/dokument/XXVIII/BI/2/fnameorig_1658674.html';
+  stubParliament((url) => {
+    if (url.pathname === '/robots.txt') return robots();
+    if (url.pathname === pdf)
+      return new Response(null, { headers: { 'Content-Type': 'application/pdf' } });
+    expect(url.pathname).toBe(page);
+    return html('<p>Bürgerinitiative</p>');
+  });
+  const result = await runToolContract(getDocument, { url: page });
+  expect(result.structuredContent).toMatchObject({ markdown: 'Bürgerinitiative' });
+  expect(contentText(result)).toContain('Bürgerinitiative');
+  const reference = await runToolContract(getDocument, { url: pdf });
+  expect(reference.structuredContent).toMatchObject({
+    found: true,
+    reason: 'format_unavailable',
+    url: origin + pdf,
+  });
+  expect(contentText(reference)).toContain('format_unavailable');
 });
 
 it('reports direct PDF, delisted, missing, incompatible, and forbidden documents distinctly', async () => {

@@ -39,25 +39,27 @@ function safeHref(href: string, url: string, policy: Delistings) {
 
 const headingSelector = 'h1,h2,h3,h4,h5,h6,p[class*="Überschrift"]';
 const restrictedBlock = 'p,li,tr,dt,dd,h1,h2,h3,h4,h5,h6,caption,figcaption,pre';
+const copyIntroduction =
+  /^Die (?:(?:dringliche|schriftliche|schriftlich eingebrachte) )?(?:Anfrage(?:n|beantwortung(?:en)?)?|Beantwortung(?:en)?)(?:, ?\d+\/[A-Z]+(?:-BR)?(?:\/\d+)?,)? (?:hat|haben) folgenden (?:Gesamt)?wortlaut:$/iu;
 const ruAnchorPattern = /^RU_(\d+)$/u;
 const rAnchorPattern = /^R_(\d+)_\d+$/u;
-const textObjAnchorPattern = /^TEXTOBJ_(\d+)$/iu;
+const stageAnchorPattern = /^(TEXTOBJ|TOP)_(\d+)$/iu;
 const seiteAnchorPattern = /^Seite_(\d+)(?:\.html?)?$/iu;
-const secondarySelectorPattern = /^(?:textobj|seite)-\d+$/u;
+const secondarySelectorPattern = /^(?:textobj|top|seite)-\d+$/u;
 const inlineAnchorTag = /^(?:a|span|b|em|i|strong|small|sub|sup|u|mark|abbr|cite|code|s)$/u;
 
 function secondaryAnchorId(name: string): string | null {
-  const textobj = textObjAnchorPattern.exec(name);
-  if (textobj?.[1]) return `textobj-${textobj[1]}`;
+  const stage = stageAnchorPattern.exec(name);
+  if (stage?.[1]) return `${stage[1].toLowerCase()}-${stage[2]}`;
   const seite = seiteAnchorPattern.exec(name);
   if (seite?.[1]) return `seite-${seite[1]}`;
   return null;
 }
 
 function secondaryAnchorMeta(url: string, id: string): { label: string; url: string } {
-  if (id.startsWith('textobj-')) {
-    const digits = id.slice(8);
-    return { label: `TEXTOBJ_${digits}`, url: `${url}#TEXTOBJ_${digits}` };
+  if (!id.startsWith('seite-')) {
+    const label = id.toUpperCase().replaceAll('-', '_');
+    return { label, url: `${url}#${label}` };
   }
   const digits = id.slice(6);
   return { label: `Seite_${digits}`, url: `${url}#Seite_${digits}.html` };
@@ -79,6 +81,18 @@ type AnyNode = ReturnType<Cheerio<never>['contents']>[number];
 /** Convert document HTML and yield safe, ordered Markdown blocks and navigation boundaries. */
 export function readDocument(html: string, url: string, policy: Delistings): MarkdownBlock[] {
   const $ = load(html);
+  // A TOP or stage marker can sit inside an excluded question heading. Keep only
+  // its navigation target, attached to the next eligible block in the protocol.
+  function removeRestricted(block: Cheerio<AnyNode>) {
+    const markers = block
+      .find('a[name]')
+      .toArray()
+      .flatMap((node) => {
+        const name = $(node).attr('name');
+        return name && secondaryAnchorId(name) ? [`<a name="${name}"></a>`] : [];
+      });
+    block.replaceWith(markers.join(''));
+  }
   $(
     'script,style,template,noscript,iframe,object,embed,form,button,input,select,textarea,nav,header,footer,aside,[role="navigation"],[hidden],[aria-hidden="true"],.impressum,.impressum_layout,.page-break,.inhaltsverzeichnis-verweis',
   ).remove();
@@ -100,7 +114,7 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
             Boolean(
               name &&
                 (ruAnchorPattern.test(name) ||
-                  textObjAnchorPattern.test(name) ||
+                  stageAnchorPattern.test(name) ||
                   seiteAnchorPattern.test(name)),
             ),
           ),
@@ -120,22 +134,44 @@ export function readDocument(html: string, url: string, policy: Delistings): Mar
       );
     })
     .remove();
+  if (/\/(?:NR|BR)SITZ\//iu.test(url)) {
+    /** Older protocols close copies with stars. Newer ones can resume directly with the chair. */
+    let inCopy = false;
+    $(restrictedBlock).each((_, node) => {
+      const block = $(node);
+      const text = block.text().replaceAll('\u00ad', '').replace(/\s+/gu, ' ').trim();
+      if (!inCopy) {
+        if (!copyIntroduction.test(text)) return;
+        inCopy = true;
+      } else if (
+        /^(?:\* *){3,}$/u.test(text) ||
+        block.is('p.randnummer[id], p.RB') ||
+        block.find('a[name^="RU_"],a[name^="R_"],a[name^="TOP_"]').length ||
+        (/^(?:(?:Zweite|Dritte)r? |Vize)?Präsident(?:in)?\b/iu.test(text) &&
+          block.find('b,strong').length)
+      ) {
+        inCopy = false;
+        return;
+      }
+      removeRestricted(block);
+    });
+  }
   $('a[href]').each((_index, node) => {
     const anchor = $(node);
     const href = anchor.attr('href') ?? '';
     if (!restrictedTarget(href, url)) return;
     // These blocks can repeat the hidden subject in prose outside the link itself.
     const block = anchor.closest(restrictedBlock);
-    if (block.length) block.remove();
+    if (block.length) removeRestricted(block);
     else {
       const container = anchor.closest('div,section,article');
-      if (container.length) container.remove();
+      if (container.length) removeRestricted(container);
       else anchor.remove();
     }
   });
   $(restrictedBlock)
     .filter((_, node) => containsRestrictedLabel($(node).text()))
-    .remove();
+    .each((_, node) => removeRestricted($(node)));
 
   const ruLabels = new Map<string, string>();
   const speechAnchorNodes = new Map<AnyNode, string>();
@@ -518,7 +554,7 @@ export function documentSections(blocks: MarkdownBlock[], url: string): Section[
   return buildSections(blocks, url).map(({ section }) => section);
 }
 
-/** Resolve an outline section or a secondary stage protocol anchor (#TEXTOBJ_ / #Seite_) slice. */
+/** Resolve an outline section or a secondary stage protocol anchor (#TOP_, #TEXTOBJ_, #Seite_). */
 export function selectDocumentSection(
   blocks: MarkdownBlock[],
   url: string,

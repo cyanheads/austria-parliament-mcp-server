@@ -6,7 +6,8 @@ import { officialPath } from './sitting-path.js';
 const nrFamilies = new Set(['NRSITZ', 'AUB']);
 const brFamilies = new Set(['BRSITZ', 'AUB-BR']);
 for (const family of itemTypes) {
-  if (!['RV', 'ANTR', 'AUB', 'BNR', 'PET', 'ANTR-BR', 'AUB-BR'].includes(family.vhg)) continue;
+  if (!['RV', 'RVS', 'ANTR', 'AUB', 'BNR', 'PET', 'BI', 'ANTR-BR', 'AUB-BR'].includes(family.vhg))
+    continue;
   const paths = family.chamber === 'NR' ? nrFamilies : brFamilies;
   for (const { sample } of family.subtypes) paths.add(sample.ityp);
 }
@@ -19,11 +20,12 @@ const anchorPatterns = [
   { prefix: 'rn', pattern: /(?:#(?:RN\/)?|\/RN\/)(\d+(?:\.\d+)?)$/u },
   { prefix: 'ru', pattern: /#(?:RU_(\d+)|R_(\d+)_\d+)$/u },
   { prefix: 'textobj', pattern: /#TEXTOBJ_(\d+)$/iu },
+  { prefix: 'top', pattern: /#TOP_(\d+)$/iu },
   { prefix: 'seite', pattern: /#Seite_(\d+)(?:\.html?)?$/iu },
 ] as const;
 const standardFile = /^(?:fname(?:orig)?|imfname)_\d+\.(?:html?|pdf)$/iu;
 const sittingFile =
-  /^(?:(?:A_-_\d{2}_\d{2}_\d{2}_|TO_)\d+\.(?:html?|pdf)|SEITE_\d+\.html?|Antragsliste\.pdf)$/iu;
+  /^(?:(?:[ABC]_-_\d{2}_\d{2}_\d{2}_|TO_)\d+\.(?:html?|pdf)|SEITE_\d+\.html?|Antragsliste\.pdf)$/iu;
 
 function matchProtocolAnchor(supplied: string): { index: number; section: string } | null {
   for (const { prefix, pattern } of anchorPatterns) {
