@@ -10,6 +10,7 @@ import {
   linksOf,
   upstreamContract,
   viennaTimestamp,
+  viennaToday,
 } from '../../../services/parliament/common.js';
 import { resolvePageLimit } from '../../../services/parliament/page-limit.js';
 import { ORIGIN } from '../../../services/parliament/parliament-origin.js';
@@ -44,7 +45,7 @@ const filterSchema = z
 /** Search the official sitting index within one legislative period or date window. */
 export const searchSittings = tool('atparl_search_sittings', {
   description:
-    'Find Austrian Nationalrat and Bundesrat plenary sittings by period or date and get their published protocols.',
+    'Find Austrian Nationalrat and Bundesrat plenary sittings by period or date and get their published protocols. For scheduled plenary or committee sittings use atparl_search_schedule.',
   annotations: { readOnlyHint: true, openWorldHint: true, idempotentHint: true },
   input: z.strictObject({
     chamber: blankAsUnset(chamberSchema).describe(
@@ -231,6 +232,8 @@ export const searchSittings = tool('atparl_search_sittings', {
     const beforeCoverage = date_from ? date_from < coverageStart : date_to !== undefined;
     const notices: string[] = [];
     if (resolvedLimit.notice) notices.push(resolvedLimit.notice);
+    if (date_to ? date_to > viennaToday() : date_from && (!period || period === CURRENT_PERIOD))
+      notices.push('Use atparl_search_schedule for scheduled plenary and committee sittings.');
     if (!rows.length)
       notices.push('No published sittings match the effective period and date window.');
     if (rows.length && !candidates.length) notices.push(beyondEndNotice);

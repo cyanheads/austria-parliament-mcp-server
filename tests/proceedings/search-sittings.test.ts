@@ -312,6 +312,30 @@ it('keeps the latest ISO date inclusive without sending an extended year to Parl
   });
 });
 
+it('points future windows to the calendar without reclassifying published sittings', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  try {
+    vi.setSystemTime(new Date('2026-06-30T22:15:00Z'));
+    stubParliament((url) =>
+      url.pathname === '/robots.txt' ? robots() : Response.json(envelope([])),
+    );
+    for (const [dates, expected] of [
+      [{ date_to: '2026-07-01' }, false],
+      [{ date_from: '2026-07-01', date_to: '2026-07-02' }, true],
+      [{ date_from: '2026-07-02' }, true],
+    ] as const) {
+      const result = await runToolContract(searchSittings, dates);
+      expect(result.structuredContent).toMatchObject({ items: [], count: 0 });
+      expect(JSON.stringify(result.structuredContent).includes('atparl_search_schedule')).toBe(
+        expected,
+      );
+      expect(contentText(result).includes('atparl_search_schedule')).toBe(expected);
+    }
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
 it('honors limits up to 2300, clamps above 2300 with notice, and rejects pre-network when ATPARL_CLAMP_LIMITS=false', async () => {
   stubParliament((url) =>
     url.pathname === '/robots.txt'

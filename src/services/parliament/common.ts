@@ -95,6 +95,13 @@ export function exclusiveDateEnd(date: string): string {
   return next.toISOString().slice(0, 10);
 }
 
+const localDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Vienna' });
+
+/** Austrian calendar day at request time, irrespective of the host's time zone. */
+export function viennaToday(): string {
+  return localDate.format(Date.now());
+}
+
 const austria = new Intl.DateTimeFormat('en-GB', {
   timeZone: 'Europe/Vienna',
   timeZoneName: 'longOffset',

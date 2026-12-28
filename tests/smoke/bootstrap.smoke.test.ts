@@ -47,7 +47,7 @@ it('advertises the server and serves reference calls over STDIO', async () => {
     send({ method: 'notifications/initialized' });
 
     const discovery = await request(2, 'tools/list');
-    expect(discovery.tools).toHaveLength(8);
+    expect(discovery.tools).toHaveLength(9);
     expect(discovery.tools).toEqual(
       expect.arrayContaining(
         [
@@ -58,6 +58,7 @@ it('advertises the server and serves reference calls over STDIO', async () => {
           'atparl_list_reference',
           'atparl_search_items',
           'atparl_search_members',
+          'atparl_search_schedule',
           'atparl_search_sittings',
         ].map((name) => expect.objectContaining({ name })),
       ),

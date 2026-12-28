@@ -4,12 +4,14 @@ import { validationError } from '@cyanheads/mcp-ts-core/errors';
 import { ATTR_MCP_TOOL_NAME, createCounter } from '@cyanheads/mcp-ts-core/utils';
 import { getServerConfig } from '../../config/server-config.js';
 
-/** Maximum effective candidate page size per paginated tool (~1 MB content[] ceiling). */
+/** Candidate caps target roughly 1 MB on searches and 100 entries for document navigation. */
 export const PAGE_LIMITS = {
   atparl_search_items: 900,
   atparl_search_members: 800,
   atparl_get_member: 1300,
   atparl_search_sittings: 2300,
+  atparl_search_schedule: 2300,
+  atparl_get_document: 100,
 } as const;
 
 /** Tool names that accept a candidate page limit. */
@@ -39,13 +41,14 @@ export function resolvePageLimit(
 ): ResolvedPageLimit {
   const cap = PAGE_LIMITS[toolName];
   if (requested <= cap) return { limit: requested };
+  const parameter = toolName === 'atparl_get_document' ? 'outline_limit' : 'limit';
   if (!getServerConfig().clampLimits) {
     throw validationError(
-      `Requested limit ${requested} exceeds the maximum of ${cap} for ${toolName}.`,
+      `Requested ${parameter} ${requested} exceeds the maximum of ${cap} for ${toolName}.`,
       {
         reason: 'invalid_filter',
         recovery: {
-          hint: `Supply a limit of ${cap} or less for ${toolName}.`,
+          hint: `Supply ${parameter === 'limit' ? 'a limit' : 'an outline_limit'} of ${cap} or less for ${toolName}.`,
         },
       },
     );
@@ -58,6 +61,6 @@ export function resolvePageLimit(
   limitClampedCounter.add(1, { [ATTR_MCP_TOOL_NAME]: toolName });
   return {
     limit: cap,
-    notice: `Requested limit ${requested} was clamped to ${cap}.`,
+    notice: `Requested ${parameter} ${requested} was clamped to ${cap}.`,
   };
 }

@@ -11,7 +11,7 @@ import { ParliamentTransport } from './transport.js';
 const HOUR = 3_600_000;
 const DAY = 24 * HOUR;
 const pageTypes = new Set(itemTypes.flatMap((type) => type.subtypes.map((sub) => sub.sample.ityp)));
-type FilterId = 101 | 211 | 251 | 409 | 2008;
+type FilterId = 101 | 211 | 250 | 251 | 409 | 600 | 2008;
 type Dimensions = Readonly<Record<string, readonly (string | number)[]>>;
 type Sort = { rnr: number; direction: 'ASC' | 'DESC' };
 type FilterQuery = { showAll: true; sort?: Sort } | { page: number; pageSize: number; sort?: Sort };
@@ -135,7 +135,7 @@ export class ParliamentSource {
     const res = await this.#transport.read(
       url,
       body,
-      id === 409 || id === 2008 ? DAY : HOUR,
+      id === 250 || id === 409 || id === 2008 ? DAY : HOUR,
       signal,
       () => false,
     );
